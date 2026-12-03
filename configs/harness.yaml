@@ -1,0 +1,22 @@
+# P2 Sim2Real Unified Embodied Agent Harness Configuration
+control:
+  low_level_hz: 50.0        # System 1 RL locomotion policy rate
+  safety_shield_hz: 25.0    # Asynchronous hazard & tilt monitor rate
+  planner_hz: 2.0           # System 2 VLM reasoning/planning rate
+  watchdog_timeout_s: 0.5   # Deadman timeout on real robot link
+
+safety:
+  max_vx_mps: 0.75
+  max_wz_radps: 1.0
+  min_height_m: 0.58
+  max_height_m: 0.80
+  max_tilt_rad: 0.65
+  min_human_dist_m: 0.85
+  min_obstacle_dist_m: 0.45
+  overhead_margin_m: 0.08
+  estop_hold_s: 1.0
+
+real_robot:
+  ws_url: ws://10.192.1.2:5000
+  accid: WF_TRON1A_377
+  default_mode: wheel

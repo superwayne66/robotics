@@ -1,0 +1,47 @@
+{
+  "episode_id": "p2_demo_sim",
+  "steps": 5,
+  "safety_interventions": 4,
+  "total_collisions": 0,
+  "falls": 0,
+  "final_status": "ok",
+  "final_pose_xy": [
+    0.903,
+    0.0118
+  ],
+  "latency_ms": {
+    "control": {
+      "count": 5,
+      "mean_ms": 0.4682,
+      "p50_ms": 0.4615,
+      "p95_ms": 0.4907,
+      "p99_ms": 0.4949,
+      "max_ms": 0.4959
+    },
+    "end_to_end": {
+      "count": 5,
+      "mean_ms": 12.7451,
+      "p50_ms": 7.6441,
+      "p95_ms": 21.105,
+      "p99_ms": 21.3468,
+      "max_ms": 21.4073
+    },
+    "planner": {
+      "count": 5,
+      "mean_ms": 0.25,
+      "p50_ms": 0.25,
+      "p95_ms": 0.25,
+      "p99_ms": 0.25,
+      "max_ms": 0.25
+    },
+    "safety": {
+      "count": 5,
+      "mean_ms": 0.0288,
+      "p50_ms": 0.0274,
+      "p95_ms": 0.0483,
+      "p99_ms": 0.0509,
+      "max_ms": 0.0515
+    }
+  },
+  "policy_backend": "onnx"
+}
