@@ -1,0 +1,17 @@
+# P1 GPU-Parallel MuJoCo MJX PPO Configuration (A100 / RTX 4090)
+seed: 42
+mjx:
+  num_envs: 4096
+  unroll_length: 24
+  num_updates: 500
+  control_substeps: 10   # 0.002s * 10 = 0.02s (50 Hz)
+  episode_length: 300    # 6.0s at 50 Hz
+  gamma: 0.99
+  gae_lambda: 0.95
+  clip_eps: 0.2
+  learning_rate: 3.0e-4
+  num_epochs: 4
+  minibatch_envs: 512
+  hidden_dim: 128
+  entropy_coef: 0.005
+  value_coef: 0.5
