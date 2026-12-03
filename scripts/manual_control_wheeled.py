@@ -14,7 +14,7 @@ import sys
 import time
 from dataclasses import dataclass
 
-from tron_client import TronClient
+from tron1_agi.harness.tron_client import TronClient
 
 
 if os.name == "nt":

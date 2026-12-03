@@ -35,7 +35,7 @@ Env vars:
 """
 import os, time, sys, math
 from typing import List, Tuple, Optional
-from tron_client import TronClient
+from tron1_agi.harness.tron_client import TronClient
 
 # ------------------------------
 # Config helpers

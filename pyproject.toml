@@ -1,0 +1,59 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tron1-embodied-agi"
+version = "0.2.0"
+description = "TRON1 Wheel-Legged Embodied AGI Stack: MuJoCo/MJX GPU-Parallel RL, Unified Sim2Real Agent Harness, and Verifiable Multimodal Reasoning Post-Training"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [
+    { name = "Shengbo Yi", email = "1350469599@qq.com" }
+]
+dependencies = [
+    "numpy>=1.26.0",
+    "mujoco>=3.1.0",
+    "pydantic>=2.6.0",
+    "pyyaml>=6.0.1",
+    "websocket-client>=1.7.0",
+    "gymnasium>=0.29.0",
+    "scikit-learn>=1.4.0",
+    "matplotlib>=3.8.0",
+]
+
+[project.optional-dependencies]
+rl = [
+    "torch>=2.2.0",
+    "onnx>=1.16.0",
+    "onnxruntime>=1.17.0",
+]
+mjx = [
+    "jax>=0.4.28",
+    "mujoco-mjx>=3.1.0",
+]
+vlm = [
+    "torch>=2.2.0",
+    "transformers>=4.46.0",
+    "peft>=0.13.0",
+    "trl>=0.12.0",
+    "accelerate>=1.0.0",
+    "datasets>=3.0.0",
+    "qwen-vl-utils>=0.0.8",
+]
+vision = [
+    "opencv-python>=4.9.0",
+    "ultralytics>=8.2.0",
+]
+dev = [
+    "pytest>=8.0.0",
+    "ruff>=0.6.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra -q"

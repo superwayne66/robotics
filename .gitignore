@@ -1,0 +1,39 @@
+# Python & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+dist/
+build/
+.venv/
+venv/
+env/
+
+# Testing & linters
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# OS & editors
+.DS_Store
+.vscode/
+.idea/
+*.swp
+
+# Large local artifacts / raw datasets / temp logs
+data/
+chroma_db/
+logs/
+*.mp4
+*.bag
+wandb/
+.env
+*.pt
+*.pth
+!results/checkpoints/*.onnx
+!results/*.json
+!results/*.png
+!results/*.md

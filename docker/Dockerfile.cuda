@@ -1,0 +1,32 @@
+FROM nvidia/cuda:12.4.1-cudnn-devel-ubuntu22.04
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    MUJOCO_GL=egl \
+    XLA_PYTHON_CLIENT_PREALLOCATE=false \
+    MPLCONFIGDIR=/tmp/matplotlib
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3.11 \
+    python3.11-venv \
+    python3-pip \
+    git \
+    libgl1 \
+    libegl1 \
+    libglib2.0-0 \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /workspace
+COPY pyproject.toml README.md ./
+COPY assets ./assets
+COPY configs ./configs
+COPY src ./src
+COPY scripts ./scripts
+COPY tests ./tests
+
+RUN python3.11 -m pip install --no-cache-dir --upgrade pip \
+    && python3.11 -m pip install --no-cache-dir "jax[cuda12]" \
+    && python3.11 -m pip install --no-cache-dir -e ".[rl,mjx,vlm,dev]"
+
+CMD ["python3.11", "scripts/run_p1_rl_and_benchmark.py", "--mjx-envs", "4096"]

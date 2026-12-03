@@ -1,10 +1,12 @@
 import argparse
+import os
 import time
 import numpy as np
 
 import mujoco
 import mujoco.viewer
-import os
+
+from tron1_agi.paths import tron1_mjcf_path
 print("RUNNING:", os.path.abspath(__file__))
 # ----------------------------
 # Tuning notes:
@@ -71,7 +73,11 @@ def actuator_indices_by_name(model: mujoco.MjModel, names):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--model", required=True, help="Path to MJCF/XML (or MJB) model file")
+    ap.add_argument(
+        "--model",
+        default=str(tron1_mjcf_path()),
+        help="Path to MJCF/XML (or MJB) model file (defaults to assets/tron1/mjcf/robot.xml)",
+    )
 
     # Timing
     ap.add_argument("--hz", type=float, default=30.0, help="Control update rate (Hz)")
