@@ -14,12 +14,20 @@ def compute_dpo_loss(
     ref_chosen_logps: torch.Tensor,
     ref_rejected_logps: torch.Tensor,
     beta: float = 0.1,
+    nll_anchor_coef: float = 0.0,
 ) -> Tuple[torch.Tensor, Dict[str, float]]:
-    """Direct Preference Optimization (Rafailov et al.) loss over trajectory pairs."""
+    """Direct Preference Optimization (Rafailov et al.) with optional RPO NLL anchor.
+
+    Adding ``nll_anchor_coef * (-policy_chosen_logps).mean()`` (Pang et al., Iterative
+    Reasoning Preference Optimization / RPO) prevents chosen-sequence likelihood
+    displacement and structured-output format collapse on small preference datasets.
+    """
     chosen_logratios = policy_chosen_logps - ref_chosen_logps
     rejected_logratios = policy_rejected_logps - ref_rejected_logps
     logits = beta * (chosen_logratios - rejected_logratios)
-    loss = -F.logsigmoid(logits).mean()
+    dpo_term = -F.logsigmoid(logits).mean()
+    nll_anchor = (-policy_chosen_logps).mean()
+    loss = dpo_term + nll_anchor_coef * nll_anchor if nll_anchor_coef > 0.0 else dpo_term
 
     with torch.no_grad():
         chosen_r = (beta * chosen_logratios).mean().item()
@@ -27,6 +35,8 @@ def compute_dpo_loss(
         acc = (logits > 0).float().mean().item()
     return loss, {
         "dpo_loss": float(loss.detach().item()),
+        "dpo_pref_loss": float(dpo_term.detach().item()),
+        "nll_anchor_loss": float(nll_anchor.detach().item()),
         "chosen_reward": float(chosen_r),
         "rejected_reward": float(rejected_r),
         "reward_margin": float(chosen_r - rejected_r),

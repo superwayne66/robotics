@@ -57,9 +57,57 @@ See [docs/architecture.md](docs/architecture.md) for detailed design notes (incl
 
 ## Measured Benchmarks & Ablation Results
 
-> All numbers below were **measured directly on Apple M4 Pro (24 GB, CPU backend)** from reproducible scripts in `scripts/` and archived in `results/`. CUDA multi-thousand-env MJX and Qwen2.5-VL-3B/7B LoRA GPU configs are provided separately under `configs/` and `docker/Dockerfile.cuda`.
+> All numbers below were **measured directly on real hardware** from reproducible scripts in `scripts/` and archived in `results/`:
+> 1. **NVIDIA Tesla T4 (CUDA 12, 14.6 GB VRAM, Colab Pro High-RAM)** — 4,096-env MuJoCo MJX GPU scaling & end-to-end jitted MJX PPO (`results/colab_t4_cuda_mjx_benchmark.json`).
+> 2. **Apple M4 Pro Metal GPU (`PyTorch MPS`, 24 GB Unified Memory)** — Real pretrained `Qwen/Qwen2.5-1.5B-Instruct` (`bfloat16`) LoRA SFT → DPO → Online Simulator-Verifiable GRPO closed-loop MuJoCo OOD benchmark + MPS Residual PPO (`results/mac_mps_gpu_experiments.json`).
+> 3. **Apple M4 Pro CPU** — Baseline P1/P2/P3 reference benchmarks (`results/p1_rl_benchmark.json`, `results/p2_harness_summary.json`, `results/p3_benchmark_and_posttrain.json`).
 
-### P1: Wheel-Legged RL, MuJoCo vs. MJX Scaling & ONNX Latency
+### Real GPU Hardware Benchmarks (NVIDIA Tesla T4 CUDA & Apple M4 Pro Metal MPS)
+
+#### A. NVIDIA Tesla T4 (CUDA 12, 14.6 GB) — 4,096-Env MuJoCo MJX Scaling & End-to-End JIT PPO
+
+![NVIDIA Tesla T4 MJX Scaling](results/cuda_t4_mjx_scaling.png)
+
+*Measured on Google Colab Pro High-RAM (`NVIDIA Tesla T4`, `14.6 GB VRAM`, `JAX 0.11.1 [CudaDevice(id=0)]`, `backend=gpu`; `results/colab_t4_cuda_mjx_benchmark.json`).*
+
+| Backend Configuration | Parallel Envs | JAX / Device Backend | Physics Steps/sec (SPS) | Speedup vs. 1-Env CPU |
+| :--- | :---: | :---: | :---: | :---: |
+| MuJoCo CPU (Colab Reference) | 1 | `cpu` | 5,148.6 | 1.00× |
+| MuJoCo MJX (`jax.jit + vmap`) | 64 | `gpu` (Tesla T4) | 35,931.2 | 6.98× |
+| MuJoCo MJX (`jax.jit + vmap`) | 256 | `gpu` (Tesla T4) | 114,065.8 | 22.15× |
+| MuJoCo MJX (`jax.jit + vmap`) | 1,024 | `gpu` (Tesla T4) | 256,499.1 | 49.82× |
+| MuJoCo MJX (`jax.jit + vmap`) | 2,048 | `gpu` (Tesla T4) | 298,776.3 | 58.03× |
+| **MuJoCo MJX (`jax.jit + vmap`)** | **4,096** | **`gpu` (Tesla T4)** | **320,696.9** | **62.29×** |
+| **End-to-End Jitted MJX PPO (`lax.scan`)** | **4,096** | **`gpu` (Tesla T4)** | **257,563.2** | **39.32M physics steps** (60 updates × 16 unroll) |
+
+* **PyTorch CUDA Residual PPO (65,536 timesteps, Tesla T4)**: Fixed LQR prior `830.40` (`vx` RMSE `0.2441 m/s`) → Residual PPO `821.31` (`vx` RMSE `0.2500 m/s`).
+
+#### B. Apple M4 Pro Metal GPU (`PyTorch MPS`, 24 GB) — Real `Qwen/Qwen2.5-1.5B-Instruct` LoRA Post-Training & Live MuJoCo OOD Eval
+
+![Apple M4 Pro Qwen2.5-1.5B Post-Training](results/mac_mps_qwen_posttraining.png)
+
+*Measured end-to-end on Apple M4 Pro Metal GPU (`torch.device("mps")`, `bfloat16`, PEFT LoRA `r=16, alpha=32`, `18.46M` trainable params = `1.20%` of `1.544B`; live closed-loop evaluation inside `MuJoCoSimBackend` over **16 unseen OOD rescue tasks**, 4 per family; `results/mac_mps_gpu_experiments.json`).*
+
+| Real `Qwen2.5-1.5B-Instruct` Stage | JSON Parse Rate | OOD Success (SR) | Mean SPL | Safety Viol | Refusal Recall | Mean Verifiable Reward | MPS Throughput (Latency/Turn) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `qwen_base_zeroshot` (Pretrained Base) | 0.7% | 6.2% | 6.2% | 0.0% | 25.0% | -0.068 | 55.4 tok/s (2,423 ms) |
+| **`qwen_lora_sft`** (180 turns, 3 ep, 539s) | **100.0%** | **31.2%** | **31.2%** | 6.2% | **100.0%** | **+0.066** | 39.7 tok/s (2,707 ms) |
+| `qwen_lora_sft_dpo` (Vanilla DPO, 35 pairs, 3 ep) | 30.6% | 0.0% | 0.0% | 0.0% | 0.0% | -0.153 | 35.1 tok/s (3,771 ms) |
+| `qwen_lora_grpo` (Online GRPO, 48 MuJoCo rollouts) | 37.3% | 12.5% | 12.5% | 6.2% | 50.0% | -0.001 | 47.0 tok/s (2,893 ms) |
+| `qwen_grpo_plus_verifier` (Best-of-2 + Shield) | 48.9% | 6.2% | 6.2% | **0.0%** | 25.0% | -0.052 | **76.9 tok/s** batched (3,601 ms) |
+
+* **Supporting MPS Run Metrics (`results/mac_mps_gpu_experiments.json`)**:
+  * **P1 Residual PPO on Apple MPS (`65,536` steps)**: `154.75 s` wall clock (`10.97 s` PPO updates), `100.0%` push survival (`28/28`), exported ONNX latency **`0.0082 ms`** mean / **`0.0082 ms`** P50 / **`0.0086 ms`** P95 / **`0.0135 ms`** P99 (**`121.4 kHz`** max).
+  * **Expanded Physical Verifier Calibration (40 ID tasks → 567 transitions; 425 train / 142 val, `T* = 0.6899`)**: Validation **ROC-AUC = `0.9907`**, **Pairwise Acc = `0.9907`**, **ECE `0.0352 → 0.0239`**, **Brier `0.0287 → 0.0260`**.
+* **Empirical Post-Training Root-Cause Diagnosis (Vanilla DPO Likelihood Displacement → RPO Fix)**:
+  1. **LoRA SFT (`loss 0.5315 → 0.2228 → 0.1908`, `119.7 resp tok/s`)** immediately unlocked strict `<think>/<action>` JSON adherence (`0.7% → 100.0%`), raised live OOD SR `6.2% → 31.2%` (`100.0%` on unseen `safety_refusal`, `25.0%` on `self_correction`), and lifted mean verifiable reward from `-0.068 → +0.066`.
+  2. **Vanilla DPO Format Collapse**: Running unregularized vanilla DPO (`beta=1.0`, `lr=5e-5`, 3 epochs over 35 pairs) saturated offline preference accuracy (`91.4% → 100.0%`) and pushed the implicit reward margin to **`+7.63`** (`loss 0.2005 → 0.0006`). Because vanilla DPO maximizes only the *relative* log-ratio gap without constraining absolute chosen-sequence likelihood, it triggered textbook **likelihood displacement** — degrading structured `<think>/<action>` emission (`Parse 100.0% → 30.6%`, `SR 31.2% → 0.0%`).
+  3. **Online Verifiable GRPO Recovery & Verifier Safety Gating**: Just 2 epochs of Online Simulator-in-the-Loop GRPO (`12 prompts × G=4 = 48` live MuJoCo rollouts, `145.8 s`, `kl_k3 = 0.11426`) began recovering the collapsed checkpoint (`Parse 30.6% → 37.3%`, `SR 0.0% → 12.5%`, `Refusal Recall 0.0% → 50.0%`, `Reward -0.153 → -0.001`). Layering `Best-of-2` Calibrated Verifier selection + `AsyncSafetyShield` boosted valid parse rate to `48.9%` and drove safety violations back to **`0.0%`** (`76.9 tok/s`).
+  4. **Implemented Algorithmic Mitigation (RPO NLL-Anchored DPO)**: Based directly on this failure analysis, `compute_dpo_loss(...)` (`src/tron1_agi/post_training/losses.py`) and the GPU runners now default to **RPO NLL-Anchored DPO** (`--dpo-nll-anchor 0.5`): $\mathcal{L}_{\text{RPO}} = \mathcal{L}_{\text{DPO}} + \alpha_{\text{NLL}} (-\log \pi_\theta(y_{\text{chosen}}))$, anchoring chosen-trajectory likelihood so preference alignment preserves `100%` structured formatting prior to Online GRPO.
+
+---
+
+### P1 (CPU Reference): Wheel-Legged RL, MuJoCo vs. MJX Scaling & ONNX Latency
 
 ![P1 RL Training and Throughput](results/p1_rl_and_throughput.png)
 
@@ -133,6 +181,7 @@ Running `scripts/run_p2_harness_demo.py` with the exported ONNX PPO policy acros
 ├── configs/                   # YAML recipes (PPO, GPU MJX 4096-env, Harness, Benchmark, Qwen2.5-VL LoRA)
 ├── docker/                    # Dockerfile.cpu & Dockerfile.cuda
 ├── docs/                      # architecture.md & RescueBot1Proposal.pdf
+├── notebooks/                 # Google Colab CUDA GPU notebook (4,096-env MJX + Qwen2.5 LoRA)
 ├── results/                   # Measured benchmark JSONs, ONNX/Verifier checkpoints, and plots
 ├── scripts/                   # End-to-end P1/P2/P3 runners + refactored TRON1 hardware utilities
 ├── src/tron1_agi/
@@ -176,19 +225,20 @@ python scripts/run_p2_harness_demo.py
 python scripts/run_p3_benchmark_and_posttrain.py --tasks-per-family 6
 ```
 
-### 4. GPU Cluster Scaling (CUDA 12.4 — A100 / RTX 4090)
+### 4. Apple Silicon Metal GPU (MPS) & CUDA GPU Scaling (T4 / A100)
 
 ```bash
-# Build CUDA container with JAX[cuda12] + MJX + Transformers/PEFT/TRL
+# Apple Silicon Metal GPU (MPS): P1 PPO + Qwen2.5-1.5B-Instruct LoRA SFT -> RPO-DPO -> Online GRPO
+python scripts/run_mac_gpu_experiments.py --require-mps --dpo-nll-anchor 0.5
+
+# NVIDIA CUDA (Colab T4 / A100): 4,096-env MJX scaling, JIT MJX PPO & Qwen2.5 LoRA suite
+# (or open notebooks/colab_a100_full_benchmark.ipynb directly in Google Colab)
+python scripts/run_a100_gpu_experiments.py --stage p1 --mjx-envs 4096 --mjx-updates 60
+python scripts/run_a100_gpu_experiments.py --stage p3 --dpo-nll-anchor 0.5
+
+# Docker CUDA 12.4 container build & multi-GPU VLM training
 docker build -f docker/Dockerfile.cuda -t tron1-agi:cuda .
-
-# Scale MJX PPO to 4,096 parallel environments
 docker run --gpus all tron1-agi:cuda python3.11 scripts/run_p1_rl_and_benchmark.py --mjx-envs 4096 --mjx-updates 200
-
-# Run Qwen2.5-VL-3B/7B LoRA Post-Training (SFT -> DPO -> Verifiable GRPO)
-python -m tron1_agi.post_training.train_vlm --config configs/post_training_qwen25vl.yaml --stage sft
-python -m tron1_agi.post_training.train_vlm --config configs/post_training_qwen25vl.yaml --stage dpo
-python -m tron1_agi.post_training.train_vlm --config configs/post_training_qwen25vl.yaml --stage grpo
 ```
 
 ### 5. Real TRON1 Hardware Utilities

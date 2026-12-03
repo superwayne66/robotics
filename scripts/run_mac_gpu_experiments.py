@@ -15,7 +15,7 @@ import torch
 
 from tron1_agi.agent.verifier import PhysicalFeasibilityVerifier
 from tron1_agi.eval.tasks import generate_rescue_benchmark
-from tron1_agi.paths import results_dir
+from tron1_agi.paths import repo_root, results_dir
 from tron1_agi.post_training.mps_qwen_pipeline import QwenPostTrainConfig, run_mps_qwen_posttraining_suite
 from tron1_agi.post_training.synthesis import SimulatorTrajectorySynthesizer
 from tron1_agi.rl.policy_runtime import PolicyRuntime
@@ -110,6 +110,12 @@ def main() -> None:
     ap.add_argument("--id-per-family", type=int, default=10, help="ID synthesis tasks per family")
     ap.add_argument("--ood-per-family", type=int, default=4, help="OOD tasks per family for live Qwen MuJoCo eval")
     ap.add_argument("--model", default="Qwen/Qwen2.5-1.5B-Instruct")
+    ap.add_argument(
+        "--dpo-nll-anchor",
+        type=float,
+        default=0.5,
+        help="RPO chosen-sequence NLL anchor coefficient during DPO (0.0 = vanilla DPO)",
+    )
     ap.add_argument("--skip-p1", action="store_true")
     ap.add_argument("--require-mps", action="store_true")
     args = ap.parse_args()
@@ -165,6 +171,7 @@ def main() -> None:
         device=device_name,
         sft_epochs=3,
         dpo_epochs=3,
+        dpo_nll_anchor=args.dpo_nll_anchor,
         grpo_num_prompts=12,
         grpo_group_size=4,
         grpo_epochs=2,
@@ -180,9 +187,18 @@ def main() -> None:
         cfg=qwen_cfg,
     )
 
+    p1_payload = None
+    if p1_mps_res:
+        p1_payload = {k: v for k, v in p1_mps_res.items() if k != "history"}
+        if "onnx_path" in p1_payload:
+            try:
+                p1_payload["onnx_path"] = str(Path(p1_payload["onnx_path"]).resolve().relative_to(repo_root().resolve()))
+            except ValueError:
+                pass
+
     payload: Dict[str, Any] = {
         "device": device_name,
-        "p1_ppo_gpu": {k: v for k, v in p1_mps_res.items() if k != "history"} if p1_mps_res else None,
+        "p1_ppo_gpu": p1_payload,
         "expanded_synthesis": {k: v for k, v in synth_res.items() if k not in ("verifier_X", "verifier_y", "paths")},
         "verifier_calibration": v_metrics.to_dict(),
         "qwen_posttraining": qwen_res,

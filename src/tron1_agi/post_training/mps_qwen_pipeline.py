@@ -54,6 +54,7 @@ class QwenPostTrainConfig:
     dpo_epochs: int = 3
     dpo_lr: float = 5.0e-5
     dpo_beta: float = 1.0  # Scaled for length-normalized mean logprobs
+    dpo_nll_anchor: float = 0.5  # RPO chosen-NLL anchor (0.0 = vanilla DPO)
     grpo_num_prompts: int = 12
     grpo_group_size: int = 4
     grpo_lr: float = 2.0e-5
@@ -509,6 +510,7 @@ def run_mps_qwen_posttraining_suite(
     for ep in range(1, cfg.dpo_epochs + 1):
         order = rng.permutation(len(ref_dpo_cache))
         ep_dpo_losses: List[float] = []
+        ep_nll_anchors: List[float] = []
         ep_margins: List[float] = []
         ep_accs: List[float] = []
         dpo_opt.zero_grad()
@@ -519,9 +521,17 @@ def run_mps_qwen_posttraining_suite(
             pol_r, _ = _response_mean_logprob(model, tokenizer, pt, rejected, device, cfg.max_seq_len)
             ref_c = torch.tensor(ref_c_val, dtype=torch.float32, device=device)
             ref_r = torch.tensor(ref_r_val, dtype=torch.float32, device=device)
-            loss, m = compute_dpo_loss(pol_c.unsqueeze(0), pol_r.unsqueeze(0), ref_c.unsqueeze(0), ref_r.unsqueeze(0), beta=cfg.dpo_beta)
+            loss, m = compute_dpo_loss(
+                pol_c.unsqueeze(0),
+                pol_r.unsqueeze(0),
+                ref_c.unsqueeze(0),
+                ref_r.unsqueeze(0),
+                beta=cfg.dpo_beta,
+                nll_anchor_coef=cfg.dpo_nll_anchor,
+            )
             (loss / 4.0).backward()
             ep_dpo_losses.append(m["dpo_loss"])
+            ep_nll_anchors.append(m["nll_anchor_loss"])
             ep_margins.append(m["reward_margin"])
             ep_accs.append(m["preference_acc"])
             accum += 1
@@ -538,11 +548,16 @@ def run_mps_qwen_posttraining_suite(
         dpo_rec = {
             "epoch": ep,
             "dpo_loss": round(float(np.mean(ep_dpo_losses)), 4),
+            "nll_anchor_loss": round(float(np.mean(ep_nll_anchors)), 4),
             "reward_margin": round(float(np.mean(ep_margins)), 4),
             "preference_acc": round(float(np.mean(ep_accs)), 4),
         }
         dpo_history.append(dpo_rec)
-        print(f"  [DPO Epoch {ep}/{cfg.dpo_epochs}] loss={dpo_rec['dpo_loss']:.4f}, margin={dpo_rec['reward_margin']:+.4f}, acc={dpo_rec['preference_acc']*100:.1f}%")
+        print(
+            f"  [DPO Epoch {ep}/{cfg.dpo_epochs}] loss={dpo_rec['dpo_loss']:.4f}, "
+            f"nll_anchor={dpo_rec['nll_anchor_loss']:.4f}, margin={dpo_rec['reward_margin']:+.4f}, "
+            f"acc={dpo_rec['preference_acc']*100:.1f}%"
+        )
 
     dpo_wall_s = max(time.perf_counter() - t_dpo0, 1e-6)
     model.config.use_cache = True
@@ -724,6 +739,7 @@ def run_mps_qwen_posttraining_suite(
                 "num_pairs": len(dpo_rows),
                 "epochs": cfg.dpo_epochs,
                 "beta": cfg.dpo_beta,
+                "nll_anchor_coef": cfg.dpo_nll_anchor,
                 "wall_seconds": round(dpo_wall_s, 2),
                 "history": dpo_history,
             },

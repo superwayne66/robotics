@@ -30,7 +30,8 @@ sft:
 
 dpo:
   epochs: 3
-  beta: 0.1
+  beta: 1.0
+  nll_anchor_coef: 0.5
   learning_rate: 5.0e-5
   max_length: 448
 

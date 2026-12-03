@@ -47,8 +47,23 @@ def test_dpo_and_grpo_losses_exact_properties():
     dpo_loss, metrics = compute_dpo_loss(pol_c, pol_r, ref_c, ref_r, beta=0.1)
     assert dpo_loss.item() > 0.0
     assert metrics["preference_acc"] == 1.0
+    assert "nll_anchor_loss" in metrics
     dpo_loss.backward()
     assert pol_c.grad is not None and torch.all(torch.isfinite(pol_c.grad))
+    vanilla_grad_c = pol_c.grad.detach().clone()
+
+    # RPO NLL-anchored DPO adds chosen-NLL penalty and pushes chosen logp upward more strongly
+    pol_c_rpo = torch.tensor([-1.0, -0.8], requires_grad=True)
+    pol_r_rpo = torch.tensor([-2.5, -2.0], requires_grad=True)
+    rpo_loss, rpo_metrics = compute_dpo_loss(
+        pol_c_rpo, pol_r_rpo, ref_c, ref_r, beta=0.1, nll_anchor_coef=0.5
+    )
+    expected_rpo = dpo_loss.detach().item() + 0.5 * rpo_metrics["nll_anchor_loss"]
+    assert abs(rpo_loss.item() - expected_rpo) < 1e-5
+    rpo_loss.backward()
+    assert pol_c_rpo.grad is not None and torch.all(torch.isfinite(pol_c_rpo.grad))
+    assert pol_r_rpo.grad is not None and torch.all(torch.isfinite(pol_r_rpo.grad))
+    assert torch.all(pol_c_rpo.grad < vanilla_grad_c)
 
     # GRPO group-relative advantages have zero mean per group
     rewards = torch.tensor([1.0, 0.0, -1.0, 0.0, 2.0, 2.0, 0.0, 0.0])

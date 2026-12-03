@@ -161,6 +161,7 @@ def _run_stage_p3(args: argparse.Namespace, out_dir: Path) -> Dict[str, Any]:
         sft_epochs=args.sft_epochs,
         sft_max_samples=sft_max_samples,
         dpo_epochs=args.dpo_epochs,
+        dpo_nll_anchor=args.dpo_nll_anchor,
         grpo_num_prompts=grpo_prompts,
         grpo_group_size=4,
         grpo_epochs=2,
@@ -278,6 +279,7 @@ def main() -> None:
     ap.add_argument("--ood-per-family", type=int, default=6)
     ap.add_argument("--sft-epochs", type=int, default=3)
     ap.add_argument("--dpo-epochs", type=int, default=3)
+    ap.add_argument("--dpo-nll-anchor", type=float, default=0.5)
     ap.add_argument("--grpo-prompts", type=int, default=16)
     args = ap.parse_args()
 

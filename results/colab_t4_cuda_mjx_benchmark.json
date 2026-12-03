@@ -1,0 +1,70 @@
+{
+  "hardware": {
+    "platform": "Google Colab Pro (High-RAM)",
+    "gpu_name": "NVIDIA Tesla T4",
+    "vram_gb": 14.6,
+    "jax_version": "0.11.1",
+    "jax_backend": "gpu",
+    "jax_device": "CudaDevice(id=0)"
+  },
+  "mjx_scaling": [
+    {
+      "name": "MuJoCo CPU (1 env, Colab)",
+      "num_envs": 1,
+      "backend": "cpu",
+      "physics_steps_per_sec": 5148.6,
+      "speedup_vs_1env_cpu": 1.0
+    },
+    {
+      "name": "MuJoCo MJX JAX-GPU (64 envs)",
+      "num_envs": 64,
+      "backend": "gpu",
+      "physics_steps_per_sec": 35931.2,
+      "speedup_vs_1env_cpu": 6.98
+    },
+    {
+      "name": "MuJoCo MJX JAX-GPU (256 envs)",
+      "num_envs": 256,
+      "backend": "gpu",
+      "physics_steps_per_sec": 114065.8,
+      "speedup_vs_1env_cpu": 22.15
+    },
+    {
+      "name": "MuJoCo MJX JAX-GPU (1024 envs)",
+      "num_envs": 1024,
+      "backend": "gpu",
+      "physics_steps_per_sec": 256499.1,
+      "speedup_vs_1env_cpu": 49.82
+    },
+    {
+      "name": "MuJoCo MJX JAX-GPU (2048 envs)",
+      "num_envs": 2048,
+      "backend": "gpu",
+      "physics_steps_per_sec": 298776.3,
+      "speedup_vs_1env_cpu": 58.03
+    },
+    {
+      "name": "MuJoCo MJX JAX-GPU (4096 envs)",
+      "num_envs": 4096,
+      "backend": "gpu",
+      "physics_steps_per_sec": 320696.9,
+      "speedup_vs_1env_cpu": 62.29
+    }
+  ],
+  "mjx_ppo_gpu": {
+    "num_envs": 4096,
+    "unroll_length": 16,
+    "num_updates": 60,
+    "total_env_steps": 3932160,
+    "total_physics_steps": 39321600,
+    "backend": "gpu",
+    "train_physics_steps_per_sec": 257563.2
+  },
+  "pytorch_ppo_cuda": {
+    "total_timesteps": 65536,
+    "baseline_lqr_reward": 830.4,
+    "ppo_reward": 821.31,
+    "baseline_vx_rmse": 0.2441,
+    "ppo_vx_rmse": 0.25
+  }
+}

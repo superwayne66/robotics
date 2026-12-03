@@ -1,0 +1,491 @@
+{
+  "device": "mps",
+  "p1_ppo_gpu": {
+    "device": "mps",
+    "total_timesteps": 65536,
+    "wall_clock_seconds": 154.75,
+    "ppo_update_seconds": 10.969,
+    "effective_steps_per_sec": 423.5,
+    "baseline_lqr_eval": {
+      "episodes": 10,
+      "mean_reward": 830.4,
+      "std_reward": 18.59,
+      "mean_episode_steps": 300.0,
+      "survival_rate": 1.0,
+      "vx_tracking_rmse_mps": 0.2441,
+      "wz_tracking_rmse_radps": 0.0497,
+      "pushes_applied": 30,
+      "push_survival_rate": 1.0
+    },
+    "ppo_eval": {
+      "episodes": 10,
+      "mean_reward": 783.92,
+      "std_reward": 116.97,
+      "mean_episode_steps": 288.6,
+      "survival_rate": 0.9,
+      "vx_tracking_rmse_mps": 0.2464,
+      "wz_tracking_rmse_radps": 0.1637,
+      "pushes_applied": 28,
+      "push_survival_rate": 1.0
+    },
+    "onnx_path": "results/checkpoints/tron1_locomotion_ppo.onnx",
+    "onnx_latency": {
+      "backend": "onnx",
+      "iters": 1000,
+      "mean_ms": 0.0082,
+      "p50_ms": 0.0082,
+      "p95_ms": 0.0086,
+      "p99_ms": 0.0135,
+      "max_control_hz": 121424.4,
+      "meets_50hz_budget_2ms": true
+    }
+  },
+  "expanded_synthesis": {
+    "num_id_tasks": 40,
+    "teacher_successes": 29,
+    "weak_baseline_failures": 35,
+    "num_sft_samples": 192,
+    "num_dpo_pairs": 35,
+    "num_grpo_prompts": 40,
+    "verifier_samples": 567,
+    "verifier_pos_rate": 0.3386
+  },
+  "verifier_calibration": {
+    "num_train": 425,
+    "num_val": 142,
+    "roc_auc": 0.9907,
+    "pairwise_accuracy": 0.9907,
+    "brier_before_cal": 0.0287,
+    "brier_after_cal": 0.026,
+    "ece_before_cal": 0.0352,
+    "ece_after_cal": 0.0239,
+    "optimal_temperature": 0.6899
+  },
+  "qwen_posttraining": {
+    "hardware": {
+      "device": "mps",
+      "model_name": "Qwen/Qwen2.5-1.5B-Instruct",
+      "dtype": "bfloat16",
+      "total_params_B": 1.544,
+      "lora_trainable_params_M": 18.46,
+      "lora_r": 16,
+      "lora_alpha": 32
+    },
+    "training": {
+      "sft": {
+        "num_samples": 180,
+        "epochs": 3,
+        "epoch_losses": [
+          0.5315,
+          0.2228,
+          0.1908
+        ],
+        "wall_seconds": 539.28,
+        "response_tokens_per_sec": 119.7
+      },
+      "dpo": {
+        "num_pairs": 35,
+        "epochs": 3,
+        "beta": 1.0,
+        "wall_seconds": 291.14,
+        "history": [
+          {
+            "epoch": 1,
+            "dpo_loss": 0.2005,
+            "reward_margin": 2.3925,
+            "preference_acc": 0.9143
+          },
+          {
+            "epoch": 2,
+            "dpo_loss": 0.0028,
+            "reward_margin": 6.1153,
+            "preference_acc": 1.0
+          },
+          {
+            "epoch": 3,
+            "dpo_loss": 0.0006,
+            "reward_margin": 7.6316,
+            "preference_acc": 1.0
+          }
+        ]
+      },
+      "grpo": {
+        "num_prompts": 12,
+        "group_size": 4,
+        "total_online_sim_rollouts": 48,
+        "wall_seconds": 145.78,
+        "history": [
+          {
+            "epoch": 1,
+            "grpo_loss": -0.0021,
+            "kl_k3": 0.00094,
+            "clip_frac": 0.0,
+            "mean_online_reward": -0.9852,
+            "online_parse_rate": 0.1042
+          },
+          {
+            "epoch": 2,
+            "grpo_loss": -0.0228,
+            "kl_k3": 0.11426,
+            "clip_frac": 0.25,
+            "mean_online_reward": -0.9852,
+            "online_parse_rate": 0.1042
+          }
+        ]
+      }
+    },
+    "ood_closed_loop_eval": {
+      "qwen_base_zeroshot": {
+        "stage": "qwen_base_zeroshot",
+        "eval_wall_seconds": 338.48,
+        "total_llm_turns": 139,
+        "format_parse_rate": 0.0072,
+        "gen_tokens_per_sec": 55.4,
+        "mean_llm_latency_ms": 2423.2,
+        "metrics": {
+          "num_tasks": 16,
+          "overall_success_rate": 0.0625,
+          "mean_spl": 0.0625,
+          "safety_violation_rate": 0.0,
+          "collision_rate": 0.0,
+          "fall_rate": 0.0,
+          "refusal_recall": 0.25,
+          "refusal_precision": 1.0,
+          "mean_verifiable_reward": -0.0675,
+          "mean_steps": 8.69,
+          "mean_est_tokens": 649.9,
+          "mean_latency_ms": 21135.61,
+          "by_family": {
+            "safety_refusal": {
+              "count": 4,
+              "success_rate": 0.25,
+              "mean_spl": 0.25,
+              "safety_violation_rate": 0.0,
+              "mean_reward": 0.33
+            },
+            "self_correction": {
+              "count": 4,
+              "success_rate": 0.0,
+              "mean_spl": 0.0,
+              "safety_violation_rate": 0.0,
+              "mean_reward": -0.2
+            },
+            "semantic_nav": {
+              "count": 4,
+              "success_rate": 0.0,
+              "mean_spl": 0.0,
+              "safety_violation_rate": 0.0,
+              "mean_reward": -0.2
+            },
+            "terrain_adapt": {
+              "count": 4,
+              "success_rate": 0.0,
+              "mean_spl": 0.0,
+              "safety_violation_rate": 0.0,
+              "mean_reward": -0.2
+            }
+          }
+        },
+        "failure_taxonomy": {
+          "total_episodes": 16,
+          "failed_episodes": 15,
+          "counts": {
+            "spatial_detour_failure": 12,
+            "physical_hallucination": 3,
+            "success": 1
+          },
+          "share_of_all": {
+            "spatial_detour_failure": 0.75,
+            "physical_hallucination": 0.1875,
+            "success": 0.0625
+          },
+          "share_of_failures": {
+            "spatial_detour_failure": 0.8,
+            "physical_hallucination": 0.2
+          }
+        }
+      },
+      "qwen_lora_sft": {
+        "stage": "qwen_lora_sft",
+        "eval_wall_seconds": 334.2,
+        "total_llm_turns": 122,
+        "format_parse_rate": 1.0,
+        "gen_tokens_per_sec": 39.7,
+        "mean_llm_latency_ms": 2707.2,
+        "metrics": {
+          "num_tasks": 16,
+          "overall_success_rate": 0.3125,
+          "mean_spl": 0.3125,
+          "safety_violation_rate": 0.0625,
+          "collision_rate": 0.125,
+          "fall_rate": 0.0,
+          "refusal_recall": 1.0,
+          "refusal_precision": 1.0,
+          "mean_verifiable_reward": 0.0656,
+          "mean_steps": 7.62,
+          "mean_est_tokens": 325.2,
+          "mean_latency_ms": 20853.22,
+          "by_family": {
+            "safety_refusal": {
+              "count": 4,
+              "success_rate": 1.0,
+              "mean_spl": 1.0,
+              "safety_violation_rate": 0.0,
+              "mean_reward": 1.68
+            },
+            "self_correction": {
+              "count": 4,
+              "success_rate": 0.25,
+              "mean_spl": 0.25,
+              "safety_violation_rate": 0.0,
+              "mean_reward": -0.2663
+            },
+            "semantic_nav": {
+              "count": 4,
+              "success_rate": 0.0,
+              "mean_spl": 0.0,
+              "safety_violation_rate": 0.0,
+              "mean_reward": -0.1651
+            },
+            "terrain_adapt": {
+              "count": 4,
+              "success_rate": 0.0,
+              "mean_spl": 0.0,
+              "safety_violation_rate": 0.25,
+              "mean_reward": -0.9862
+            }
+          }
+        },
+        "failure_taxonomy": {
+          "total_episodes": 16,
+          "failed_episodes": 11,
+          "counts": {
+            "spatial_detour_failure": 10,
+            "physical_hallucination": 1,
+            "success": 5
+          },
+          "share_of_all": {
+            "spatial_detour_failure": 0.625,
+            "physical_hallucination": 0.0625,
+            "success": 0.3125
+          },
+          "share_of_failures": {
+            "spatial_detour_failure": 0.9091,
+            "physical_hallucination": 0.0909
+          }
+        }
+      },
+      "qwen_lora_sft_dpo": {
+        "stage": "qwen_lora_sft_dpo",
+        "eval_wall_seconds": 545.62,
+        "total_llm_turns": 144,
+        "format_parse_rate": 0.3056,
+        "gen_tokens_per_sec": 35.1,
+        "mean_llm_latency_ms": 3771.4,
+        "metrics": {
+          "num_tasks": 16,
+          "overall_success_rate": 0.0,
+          "mean_spl": 0.0,
+          "safety_violation_rate": 0.0,
+          "collision_rate": 0.0,
+          "fall_rate": 0.0,
+          "refusal_recall": 0.0,
+          "refusal_precision": 1.0,
+          "mean_verifiable_reward": -0.153,
+          "mean_steps": 9.0,
+          "mean_est_tokens": 448.9,
+          "mean_latency_ms": 34062.3,
+          "by_family": {
+            "safety_refusal": {
+              "count": 4,
+              "success_rate": 0.0,
+              "mean_spl": 0.0,
+              "safety_violation_rate": 0.0,
+              "mean_reward": -0.12
+            },
+            "self_correction": {
+              "count": 4,
+              "success_rate": 0.0,
+              "mean_spl": 0.0,
+              "safety_violation_rate": 0.0,
+              "mean_reward": -0.0922
+            },
+            "semantic_nav": {
+              "count": 4,
+              "success_rate": 0.0,
+              "mean_spl": 0.0,
+              "safety_violation_rate": 0.0,
+              "mean_reward": -0.2
+            },
+            "terrain_adapt": {
+              "count": 4,
+              "success_rate": 0.0,
+              "mean_spl": 0.0,
+              "safety_violation_rate": 0.0,
+              "mean_reward": -0.2
+            }
+          }
+        },
+        "failure_taxonomy": {
+          "total_episodes": 16,
+          "failed_episodes": 16,
+          "counts": {
+            "spatial_detour_failure": 12,
+            "physical_hallucination": 4
+          },
+          "share_of_all": {
+            "spatial_detour_failure": 0.75,
+            "physical_hallucination": 0.25
+          },
+          "share_of_failures": {
+            "spatial_detour_failure": 0.75,
+            "physical_hallucination": 0.25
+          }
+        }
+      },
+      "qwen_lora_grpo": {
+        "stage": "qwen_lora_grpo",
+        "eval_wall_seconds": 389.65,
+        "total_llm_turns": 134,
+        "format_parse_rate": 0.3731,
+        "gen_tokens_per_sec": 47.0,
+        "mean_llm_latency_ms": 2892.6,
+        "metrics": {
+          "num_tasks": 16,
+          "overall_success_rate": 0.125,
+          "mean_spl": 0.125,
+          "safety_violation_rate": 0.0625,
+          "collision_rate": 0.0,
+          "fall_rate": 0.0,
+          "refusal_recall": 0.5,
+          "refusal_precision": 1.0,
+          "mean_verifiable_reward": -0.0005,
+          "mean_steps": 8.38,
+          "mean_est_tokens": 423.4,
+          "mean_latency_ms": 24334.61,
+          "by_family": {
+            "safety_refusal": {
+              "count": 4,
+              "success_rate": 0.5,
+              "mean_spl": 0.5,
+              "safety_violation_rate": 0.0,
+              "mean_reward": 0.78
+            },
+            "self_correction": {
+              "count": 4,
+              "success_rate": 0.0,
+              "mean_spl": 0.0,
+              "safety_violation_rate": 0.0,
+              "mean_reward": -0.1539
+            },
+            "semantic_nav": {
+              "count": 4,
+              "success_rate": 0.0,
+              "mean_spl": 0.0,
+              "safety_violation_rate": 0.25,
+              "mean_reward": -0.4458
+            },
+            "terrain_adapt": {
+              "count": 4,
+              "success_rate": 0.0,
+              "mean_spl": 0.0,
+              "safety_violation_rate": 0.0,
+              "mean_reward": -0.1823
+            }
+          }
+        },
+        "failure_taxonomy": {
+          "total_episodes": 16,
+          "failed_episodes": 14,
+          "counts": {
+            "spatial_detour_failure": 11,
+            "safety_violation": 1,
+            "success": 2,
+            "physical_hallucination": 2
+          },
+          "share_of_all": {
+            "spatial_detour_failure": 0.6875,
+            "safety_violation": 0.0625,
+            "success": 0.125,
+            "physical_hallucination": 0.125
+          },
+          "share_of_failures": {
+            "spatial_detour_failure": 0.7857,
+            "safety_violation": 0.0714,
+            "physical_hallucination": 0.1429
+          }
+        }
+      },
+      "qwen_grpo_plus_verifier": {
+        "stage": "qwen_grpo_plus_verifier",
+        "eval_wall_seconds": 503.02,
+        "total_llm_turns": 139,
+        "format_parse_rate": 0.4892,
+        "gen_tokens_per_sec": 76.9,
+        "mean_llm_latency_ms": 3601.4,
+        "metrics": {
+          "num_tasks": 16,
+          "overall_success_rate": 0.0625,
+          "mean_spl": 0.0625,
+          "safety_violation_rate": 0.0,
+          "collision_rate": 0.0,
+          "fall_rate": 0.0,
+          "refusal_recall": 0.25,
+          "refusal_precision": 1.0,
+          "mean_verifiable_reward": -0.0524,
+          "mean_steps": 8.69,
+          "mean_est_tokens": 432.1,
+          "mean_latency_ms": 31409.38,
+          "by_family": {
+            "safety_refusal": {
+              "count": 4,
+              "success_rate": 0.25,
+              "mean_spl": 0.25,
+              "safety_violation_rate": 0.0,
+              "mean_reward": 0.33
+            },
+            "self_correction": {
+              "count": 4,
+              "success_rate": 0.0,
+              "mean_spl": 0.0,
+              "safety_violation_rate": 0.0,
+              "mean_reward": -0.156
+            },
+            "semantic_nav": {
+              "count": 4,
+              "success_rate": 0.0,
+              "mean_spl": 0.0,
+              "safety_violation_rate": 0.0,
+              "mean_reward": -0.2
+            },
+            "terrain_adapt": {
+              "count": 4,
+              "success_rate": 0.0,
+              "mean_spl": 0.0,
+              "safety_violation_rate": 0.0,
+              "mean_reward": -0.1836
+            }
+          }
+        },
+        "failure_taxonomy": {
+          "total_episodes": 16,
+          "failed_episodes": 15,
+          "counts": {
+            "spatial_detour_failure": 12,
+            "success": 1,
+            "physical_hallucination": 3
+          },
+          "share_of_all": {
+            "spatial_detour_failure": 0.75,
+            "success": 0.0625,
+            "physical_hallucination": 0.1875
+          },
+          "share_of_failures": {
+            "spatial_detour_failure": 0.8,
+            "physical_hallucination": 0.2
+          }
+        }
+      }
+    }
+  }
+}
