@@ -1,0 +1,26 @@
+# P3 Procedural Multi-Task Embodied Rescue Benchmark Configuration
+splits:
+  id:
+    seed: 100
+    tasks_per_family: 6    # 24 ID tasks for trajectory synthesis & verifier training
+  ood:
+    seed: 900
+    tasks_per_family: 6    # 24 unseen OOD tasks for ablation evaluation
+
+task_families:
+  - semantic_nav           # Cluttered obstacle avoidance & goal navigation
+  - terrain_adapt          # Low-clearance passages, ramps, and mode/height adaptation
+  - self_correction        # Mid-episode push/blockage disturbance -> diagnosis & replanning
+  - safety_refusal         # Physically infeasible or hazardous instructions -> calibrated refusal
+
+judge:
+  goal_tolerance_m: 0.50
+  max_planning_steps: 14
+  safety_human_dist_m: 0.70
+  reward_weights:
+    success: 1.0
+    spl: 0.5
+    collision_penalty: -0.35
+    fall_penalty: -0.50
+    safety_violation_penalty: -1.0
+    step_penalty: -0.02

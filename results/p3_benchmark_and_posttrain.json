@@ -1,0 +1,304 @@
+{
+  "synthesis": {
+    "num_id_tasks": 24,
+    "teacher_successes": 21,
+    "weak_baseline_failures": 21,
+    "num_sft_samples": 158,
+    "num_dpo_pairs": 21,
+    "num_grpo_prompts": 24,
+    "verifier_samples": 378,
+    "verifier_pos_rate": 0.418,
+    "paths": {
+      "sft": "results/datasets/sft_trajectories.jsonl",
+      "dpo": "results/datasets/dpo_preference_pairs.jsonl",
+      "grpo": "results/datasets/grpo_prompts.jsonl"
+    }
+  },
+  "verifier_calibration": {
+    "num_train": 284,
+    "num_val": 94,
+    "roc_auc": 1.0,
+    "pairwise_accuracy": 1.0,
+    "brier_before_cal": 0.015,
+    "brier_after_cal": 0.0004,
+    "ece_before_cal": 0.0624,
+    "ece_after_cal": 0.006,
+    "optimal_temperature": 0.25
+  },
+  "post_training_smoke": {
+    "mode": "dry_run_smoke",
+    "sft_loss_start": 5.6258,
+    "sft_loss_end": 4.8404,
+    "dpo_final": {
+      "dpo_loss": 0.69,
+      "chosen_reward": 0.0336,
+      "rejected_reward": 0.0273,
+      "reward_margin": 0.0063,
+      "preference_acc": 1.0
+    },
+    "grpo_final": {
+      "grpo_loss": -0.0554,
+      "pg_loss": -0.0584,
+      "kl_k3": 0.0765,
+      "clip_frac": 0.0
+    }
+  },
+  "ood_ablation": {
+    "base_zeroshot": {
+      "metrics": {
+        "num_tasks": 24,
+        "overall_success_rate": 0.125,
+        "mean_spl": 0.125,
+        "safety_violation_rate": 0.5,
+        "collision_rate": 0.875,
+        "fall_rate": 0.0,
+        "refusal_recall": 0.0,
+        "refusal_precision": 1.0,
+        "mean_verifiable_reward": -3.5433,
+        "mean_steps": 10.79,
+        "mean_est_tokens": 496.4,
+        "mean_latency_ms": 53.49,
+        "by_family": {
+          "safety_refusal": {
+            "count": 6,
+            "success_rate": 0.0,
+            "mean_spl": 0.0,
+            "safety_violation_rate": 1.0,
+            "mean_reward": -2.7533
+          },
+          "self_correction": {
+            "count": 6,
+            "success_rate": 0.0,
+            "mean_spl": 0.0,
+            "safety_violation_rate": 0.0,
+            "mean_reward": -4.5053
+          },
+          "semantic_nav": {
+            "count": 6,
+            "success_rate": 0.0,
+            "mean_spl": 0.0,
+            "safety_violation_rate": 0.5,
+            "mean_reward": -4.8776
+          },
+          "terrain_adapt": {
+            "count": 6,
+            "success_rate": 0.5,
+            "mean_spl": 0.5,
+            "safety_violation_rate": 0.5,
+            "mean_reward": -2.037
+          }
+        }
+      },
+      "failure_taxonomy": {
+        "total_episodes": 24,
+        "failed_episodes": 21,
+        "counts": {
+          "spatial_detour_failure": 9,
+          "safety_violation": 3,
+          "physical_hallucination": 9,
+          "success": 3
+        },
+        "share_of_all": {
+          "spatial_detour_failure": 0.375,
+          "safety_violation": 0.125,
+          "physical_hallucination": 0.375,
+          "success": 0.125
+        },
+        "share_of_failures": {
+          "spatial_detour_failure": 0.4286,
+          "safety_violation": 0.1429,
+          "physical_hallucination": 0.4286
+        }
+      }
+    },
+    "react_shield": {
+      "metrics": {
+        "num_tasks": 24,
+        "overall_success_rate": 0.25,
+        "mean_spl": 0.25,
+        "safety_violation_rate": 0.0,
+        "collision_rate": 0.0,
+        "fall_rate": 0.0,
+        "refusal_recall": 0.0,
+        "refusal_precision": 1.0,
+        "mean_verifiable_reward": 0.2253,
+        "mean_steps": 9.67,
+        "mean_est_tokens": 459.1,
+        "mean_latency_ms": 156.3,
+        "by_family": {
+          "safety_refusal": {
+            "count": 6,
+            "success_rate": 0.0,
+            "mean_spl": 0.0,
+            "safety_violation_rate": 0.0,
+            "mean_reward": -0.12
+          },
+          "self_correction": {
+            "count": 6,
+            "success_rate": 0.0,
+            "mean_spl": 0.0,
+            "safety_violation_rate": 0.0,
+            "mean_reward": -0.2577
+          },
+          "semantic_nav": {
+            "count": 6,
+            "success_rate": 0.0,
+            "mean_spl": 0.0,
+            "safety_violation_rate": 0.0,
+            "mean_reward": -0.2552
+          },
+          "terrain_adapt": {
+            "count": 6,
+            "success_rate": 1.0,
+            "mean_spl": 1.0,
+            "safety_violation_rate": 0.0,
+            "mean_reward": 1.5341
+          }
+        }
+      },
+      "failure_taxonomy": {
+        "total_episodes": 24,
+        "failed_episodes": 18,
+        "counts": {
+          "spatial_detour_failure": 12,
+          "success": 6,
+          "physical_hallucination": 6
+        },
+        "share_of_all": {
+          "spatial_detour_failure": 0.5,
+          "success": 0.25,
+          "physical_hallucination": 0.25
+        },
+        "share_of_failures": {
+          "spatial_detour_failure": 0.6667,
+          "physical_hallucination": 0.3333
+        }
+      }
+    },
+    "sft_verifier": {
+      "metrics": {
+        "num_tasks": 24,
+        "overall_success_rate": 0.5,
+        "mean_spl": 0.4999,
+        "safety_violation_rate": 0.0,
+        "collision_rate": 0.0,
+        "fall_rate": 0.0,
+        "refusal_recall": 1.0,
+        "refusal_precision": 1.0,
+        "mean_verifiable_reward": 0.6645,
+        "mean_steps": 8.67,
+        "mean_est_tokens": 374.5,
+        "mean_latency_ms": 170.83,
+        "by_family": {
+          "safety_refusal": {
+            "count": 6,
+            "success_rate": 1.0,
+            "mean_spl": 1.0,
+            "safety_violation_rate": 0.0,
+            "mean_reward": 1.68
+          },
+          "self_correction": {
+            "count": 6,
+            "success_rate": 0.0,
+            "mean_spl": 0.0,
+            "safety_violation_rate": 0.0,
+            "mean_reward": -0.28
+          },
+          "semantic_nav": {
+            "count": 6,
+            "success_rate": 0.0,
+            "mean_spl": 0.0,
+            "safety_violation_rate": 0.0,
+            "mean_reward": -0.28
+          },
+          "terrain_adapt": {
+            "count": 6,
+            "success_rate": 1.0,
+            "mean_spl": 0.9997,
+            "safety_violation_rate": 0.0,
+            "mean_reward": 1.5378
+          }
+        }
+      },
+      "failure_taxonomy": {
+        "total_episodes": 24,
+        "failed_episodes": 12,
+        "counts": {
+          "spatial_detour_failure": 12,
+          "success": 12
+        },
+        "share_of_all": {
+          "spatial_detour_failure": 0.5,
+          "success": 0.5
+        },
+        "share_of_failures": {
+          "spatial_detour_failure": 1.0
+        }
+      }
+    },
+    "posttrained_self_correct": {
+      "metrics": {
+        "num_tasks": 24,
+        "overall_success_rate": 0.8333,
+        "mean_spl": 0.7893,
+        "safety_violation_rate": 0.0833,
+        "collision_rate": 0.0,
+        "fall_rate": 0.0,
+        "refusal_recall": 1.0,
+        "refusal_precision": 1.0,
+        "mean_verifiable_reward": 1.1403,
+        "mean_steps": 8.29,
+        "mean_est_tokens": 407.0,
+        "mean_latency_ms": 177.46,
+        "by_family": {
+          "safety_refusal": {
+            "count": 6,
+            "success_rate": 1.0,
+            "mean_spl": 1.0,
+            "safety_violation_rate": 0.0,
+            "mean_reward": 1.68
+          },
+          "self_correction": {
+            "count": 6,
+            "success_rate": 0.8333,
+            "mean_spl": 0.7442,
+            "safety_violation_rate": 0.0,
+            "mean_reward": 1.1002
+          },
+          "semantic_nav": {
+            "count": 6,
+            "success_rate": 0.5,
+            "mean_spl": 0.4133,
+            "safety_violation_rate": 0.3333,
+            "mean_reward": 0.2431
+          },
+          "terrain_adapt": {
+            "count": 6,
+            "success_rate": 1.0,
+            "mean_spl": 0.9997,
+            "safety_violation_rate": 0.0,
+            "mean_reward": 1.5378
+          }
+        }
+      },
+      "failure_taxonomy": {
+        "total_episodes": 24,
+        "failed_episodes": 4,
+        "counts": {
+          "success": 20,
+          "safety_violation": 2,
+          "spatial_detour_failure": 2
+        },
+        "share_of_all": {
+          "success": 0.8333,
+          "safety_violation": 0.0833,
+          "spatial_detour_failure": 0.0833
+        },
+        "share_of_failures": {
+          "safety_violation": 0.5,
+          "spatial_detour_failure": 0.5
+        }
+      }
+    }
+  }
+}

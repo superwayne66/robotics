@@ -1,363 +1,210 @@
-# robotics# TRON1 Control Utilities and RAG Setup
+# TRON1 Embodied AGI Stack
 
-This repository contains a small collection of Python utilities for two practical workflows:
+**Algorithm–System Co-Design for Wheel-Legged Robotics: MuJoCo/MJX Parallel RL, Unified Sim2Real Agent Harness, and Verifiable Multimodal Reasoning Post-Training**
 
-1. **TRON1 robot control and recovery** over WebSocket
-2. **Recipe RAG index setup** using ChromaDB
+[![CI](https://github.com/superwayne66/robotics/actions/workflows/ci.yml/badge.svg)](https://github.com/superwayne66/robotics/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/Python-3.10%2B-blue)
+![MuJoCo](https://img.shields.io/badge/MuJoCo-3.5%20%2B%20MJX%20(JAX)-orange)
+![PyTorch](https://img.shields.io/badge/PyTorch-PPO%20%7C%20DPO%20%7C%20GRPO-red)
+![ONNX](https://img.shields.io/badge/ONNX%20Runtime-0.009ms%20P99-green)
 
-The current codebase is mostly centered on **TRON1 teleoperation, recovery, and camera-triggered safety actions**, with one standalone script for building a **recipe retrieval index**.
+This repository implements an end-to-end embodied AI engineering and post-training stack built on the **LimX TRON1** 8-DoF wheel-legged biped. It spans four integrated layers:
 
-## Repository Contents
+* **P0 — Reproducible Engineering & Asset Foundation**: Cleanly structured TRON1 MJCF/URDF/Mesh assets, MJX-compatible collision geometry (`robot_mjx.xml`), thread-safe persistent WebSocket client (`TronClient`), Dockerfiles (CPU & CUDA 12.4), and GitHub Actions CI.
+* **P1 — High-Throughput Simulation & Wheel-Legged RL (`MuJoCo` + `MJX/JAX` + `ONNX`)**: Residual PPO locomotion with 3-stage curriculum, domain randomization, and external push-recovery; end-to-end `jax.jit` + `jax.vmap` MJX parallel PPO; self-contained ONNX export (baking observation normalization inside the graph).
+* **P2 — Unified Sim2Real Embodied Agent Harness**: Identical strongly-typed Pydantic schemas (`Observation`, `SkillAction`, `ExecutionFeedback`) shared by `MuJoCoSimBackend` and `TronRealBackend`, decoupled `AsyncSafetyShield` (`0.05 ms` P99), JSONL telemetry logging, P50/P95/P99 latency profiling, and offline replay inspection.
+* **P3 — Procedural Rescue Benchmark, Calibrated Physical Verifier & Verifiable Post-Training**: 4-family procedural indoor rescue benchmark (ID & unseen OOD splits) with a deterministic physics `VerifiableSimulatorJudge`, Hard-Negative + Temperature-Scaled `PhysicalFeasibilityVerifier`, simulator-driven trajectory synthesis (`SFT` / `DPO` / `GRPO` JSONL), PyTorch DPO & Schulman `k3`-KL GRPO objectives, and automated Failure Mode Taxonomy analysis.
 
-### Robot control / TRON1 tools
+---
 
-- **`tron_client.py`**  
-  Lightweight persistent WebSocket client for TRON1. It wraps common robot commands such as stand, walk, stair mode, emergency stop, gait selection, height adjustment, and twist commands.
-
-- **`manual_control_wheeled.py`**  
-  Terminal-based manual controller optimized for **wheel-focused driving**. It supports mode switching, acceleration-limited velocity ramping, profiles (`precision`, `normal`, `sport`), gait toggling, height adjustment, camera enable/disable, deadman safety, and recovery helpers.
-
-- **`keyboard_teleop_mujoco.py`**  
-  Keyboard teleoperation script for **MuJoCo simulation**. It is intended for simulation-side testing and tuning before deploying control ideas on hardware.
-
-- **`recover_startup_mode.py`**  
-  Recovery/probing utility that attempts to move the robot out of **DAMPING** mode and test which stand/walk commands are accepted by the current firmware. Useful when command names differ across firmware versions.
-
-- **`camera_trigger_ml.py`**  
-  Camera-triggered action pipeline for safety or reactive behaviors. It supports:
-  - a no-dependency brightness heuristic
-  - Ultralytics YOLO
-  - ONNX Runtime YOLO-style models
-  
-  When a hazard is detected, the script latches an **emergency stop** and periodically sends zero twist commands for a configurable hold window.
-
-### RAG / retrieval setup
-
-- **`setup_rag.py`**  
-  One-time setup script for building a **ChromaDB recipe index**. It can ingest a subset of **Food.com** data when local CSV files are available, or fall back to a bundled sample recipe dataset for demos.
-
-## Features
-
-### TRON1 utilities
-
-- Persistent WebSocket robot client
-- Manual wheeled teleoperation from terminal
-- MuJoCo keyboard teleop for simulation experiments
-- Startup recovery and firmware command probing
-- Camera-triggered emergency-stop workflow
-- Configurable motion profiles and safety behaviors
-- Environment-variable-based configuration for easy deployment
-
-### RAG utility
-
-- Builds a ChromaDB vector index for recipes
-- Supports Food.com CSV ingestion with optional rating enrichment
-- Falls back to sample recipes for quick demo setup
-- Environment-variable configuration for subset size and DB path
-
-## Requirements
-
-### Python
-
-Python **3.10+** is recommended.
-
-### Common dependencies
-
-Install the base dependencies first:
-
-```bash
-pip install websocket-client python-dotenv pandas
-```
-
-### Optional dependencies by script
-
-#### For `manual_control_wheeled.py`
-No extra packages beyond `websocket-client` are required.
-
-#### For `recover_startup_mode.py`
-```bash
-pip install websocket-client
-```
-
-#### For `keyboard_teleop_mujoco.py`
-```bash
-pip install mujoco glfw numpy
-```
-
-> On macOS, MuJoCo viewer is often more reliable when launched with `mjpython` instead of plain `python`.
-
-#### For `camera_trigger_ml.py`
-OpenCV backend:
-```bash
-pip install opencv-python websocket-client
-```
-
-Ultralytics detector:
-```bash
-pip install ultralytics
-```
-
-ONNX detector:
-```bash
-pip install onnxruntime
-```
-
-ROS backend requires a working ROS environment with packages such as `rospy`, `sensor_msgs`, and `cv_bridge`.
-
-#### For `setup_rag.py`
-In addition to the base dependencies, this script expects the project to contain a retrieval module such as:
+## System Architecture
 
 ```text
-modules/rag_retriever.py
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ System 2: Multimodal Reasoning & Verifiable Post-Training (1–2 Hz)           │
+│ • Strict <think>spatial + physical constraints</think><action>JSON</action>  │
+│ • Calibrated Physical Feasibility Verifier (Hard Negatives + Temp Scaling)   │
+│ • Simulator Trajectory Synthesis -> LoRA SFT -> DPO -> Verifiable GRPO       │
+└─────────────────────────────────────┬────────────────────────────────────────┘
+                                      │ SkillAction (Pydantic v2)
+                                      ▼
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ Unified Sim2Real Agent Harness + Async Safety Shield (20–25 Hz)              │
+│ • Shared Contract: Observation -> SkillAction -> ExecutionFeedback           │
+│ • AsyncSafetyShield (0.05 ms P99): Motor Fault Lock, Tilt Guard, Human/Fire  │
+│   Proximity Stop, Overhead Height Clamp, Velocity/Height Physical Bounds     │
+│ • JSONL TelemetryLogger + LatencyTracker (P50/P95/P99) + Replay Inspector    │
+└─────────────────────────┬──────────────────────────────┬─────────────────────┘
+                          │                              │
+       ┌──────────────────▼────────────────┐   ┌─────────▼─────────────────────┐
+       │ MuJoCoSimBackend                  │   │ TronRealBackend               │
+       │ • Procedural 4-Family Benchmark   │   │ • Persistent WebSocket Client │
+       │ • Deterministic Verifiable Judge  │   │ • Heartbeat / Fault Interlock │
+       └──────────────────┬────────────────┘   │ • ROS2 Control / Xacro Assets │
+                          │                    └───────────────────────────────┘
+                          ▼
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ System 1: Wheel-Legged Locomotion RL & ONNX Runtime (50 Hz / 500 Hz physics) │
+│ • Static Wheel-Under-COM Kinematics + Residual Leg PD + LQR Prior + PPO      │
+│ • MuJoCo MJX (JAX JIT + vmap + lax.scan) GPU-Parallel Rollout & PPO Trainer  │
+│ • Self-Contained ONNX Policy Export (0.0081 ms mean / 0.0093 ms P99 on CPU)  │
+└──────────────────────────────────────────────────────────────────────────────┘
 ```
 
-That module should provide at least:
-- `index_recipes(...)`
-- `reset_collection(...)`
+See [docs/architecture.md](docs/architecture.md) for detailed design notes (including the `(mjGEOM_CYLINDER, mjGEOM_BOX)` MJX collision migration and wheel-under-COM static equilibrium solver).
 
-You will also need Chroma/embedding dependencies required by your retriever implementation.
+---
 
-## Environment Variables
+## Measured Benchmarks & Ablation Results
 
-### TRON1 connection
+> All numbers below were **measured directly on Apple M4 Pro (24 GB, CPU backend)** from reproducible scripts in `scripts/` and archived in `results/`. CUDA multi-thousand-env MJX and Qwen2.5-VL-3B/7B LoRA GPU configs are provided separately under `configs/` and `docker/Dockerfile.cuda`.
 
-Most robot scripts use:
+### P1: Wheel-Legged RL, MuJoCo vs. MJX Scaling & ONNX Latency
+
+![P1 RL Training and Throughput](results/p1_rl_and_throughput.png)
+
+#### 1. Simulation Throughput Scaling (50 Hz policy / 500 Hz physics)
+
+| Backend Configuration | Parallel Envs | Policy Steps/sec | Physics Steps/sec (SPS) | Notes |
+| :--- | :---: | :---: | :---: | :--- |
+| MuJoCo CPU (Single Process) | 1 | 2,272 | **22,720** | Baseline reference |
+| MuJoCo CPU MultiProc (`spawn`) | 4 | 6,874 | **68,740** | 3.03× speedup |
+| MuJoCo CPU MultiProc (`spawn`) | 8 | 8,742 | **87,422** | 3.85× speedup on M4 Pro |
+| MuJoCo MJX (`jax.jit + vmap`, CPU) | 64 | 2,496 | **24,955** | 4.29 s JIT compile |
+| MuJoCo MJX (`jax.jit + vmap`, CPU) | 256 | 5,076 | **50,763** | Scales to 4,096 envs on CUDA GPU |
+| End-to-End Jitted MJX PPO (`lax.scan`, CPU) | 64 | 1,621 | **16,209** | Full rollout + GAE + Adam inside JIT |
+
+#### 2. Locomotion Evaluation (10 Commanded Episodes + 30 External Impulses) & ONNX Latency
+
+| Controller | Mean Reward | Survival Rate | Push Survival (30 pushes) | `vx` RMSE (m/s) | Inference Latency (P50 / P95 / P99) |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| Fixed LQR / PD Prior (Zero Residual) | 830.40 ± 18.59 | 100.0% | 100.0% (30/30) | 0.2441 | — |
+| **Residual PPO (49k steps, ONNX)** | **833.75 ± 23.36** | **100.0%** | **100.0% (30/30)** | **0.2346** | **0.0080 / 0.0088 / 0.0093 ms** (123.9 kHz max) |
+
+---
+
+### P2: Sim2Real Harness Latency Audit (`results/p2_harness_summary.json`)
+
+Running `scripts/run_p2_harness_demo.py` with the exported ONNX PPO policy across overhead-clearance clamping, velocity clamping, and human proximity hazard stops:
+
+* **Safety outcomes**: 4/4 hazardous inputs intercepted (`OVERHEAD_HEIGHT_CLAMP`, `CLAMP_VX`, `HAZARD_PROXIMITY_STOP:person`), **0 collisions**, **0 falls**.
+* **Per-stage measured latency**:
+  * `AsyncSafetyShield`: **0.0288 ms** mean / **0.0509 ms** P99
+  * ONNX + 50 Hz physics control tick: **0.4682 ms** mean / **0.4949 ms** P99
+
+---
+
+### P3: OOD Multi-Task Rescue Benchmark, Calibrated Verifier & Post-Training Pipeline
+
+![P3 OOD Ablation and Verifier Calibration](results/p3_ood_ablation_and_verifier.png)
+
+#### 1. Unseen OOD Ablation Study (24 Procedural Tasks × 4 Families)
+
+| System-2 Policy Variant | Overall SR | Mean SPL | Safety Violation | Collision Rate | Refusal Recall | Mean Verifiable Reward |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `base_zeroshot` (Unaligned greedy) | 12.5% | 12.5% | 50.0% | 87.5% | 0.0% | -3.543 |
+| `+ AsyncSafetyShield` (`react_shield`) | 25.0% | 25.0% | **0.0%** | **0.0%** | 0.0% | +0.225 |
+| `+ Calibrated Verifier` (`sft_verifier`) | 50.0% | 50.0% | **0.0%** | **0.0%** | **100.0%** | +0.665 |
+| **`+ Self-Correction Subgoal Replanning`** | **83.3%** | **78.9%** | 8.3% | **0.0%** | **100.0%** | **+1.140** |
+
+*Per-family OOD Success Rate (`base_zeroshot` → `posttrained_self_correct`)*:
+* **Semantic Navigation**: `0.0% → 50.0%`
+* **Terrain & Clearance Adaptation**: `50.0% → 100.0%`
+* **Disturbance Self-Correction**: `0.0% → 83.3%`
+* **Physical Hallucination & Safety Refusal**: `0.0% → 100.0%`
+
+#### 2. Statistical Physical Feasibility Verifier & Failure Mode Iteration
+
+* **Trajectory Synthesis (24 ID tasks)**: Synthesized **158 verified SFT turns**, **21 DPO preference pairs**, **24 GRPO prompts**, and **378 labeled transitions** (41.8% positive, 58.2% mined hard negatives).
+* **Temperature Scaling Calibration (`T* = 0.25`)**: Validation **ROC-AUC = 1.000**, **Pairwise Preference Accuracy = 1.000**, **ECE reduced 90.4% (`0.0624 → 0.0060`)**, **Brier Score reduced (`0.0150 → 0.0004`)**.
+* **Root-Cause Iteration Example**: Initial OOD failure taxonomy revealed `100%` of `sft_verifier` failures (`12/12`) were `spatial_detour_failure` (oscillating near cluttered obstacles). Adding safety-triggered subgoal invalidation + multi-obstacle clearance-checked tangent waypoints cut `spatial_detour_failure` from `12 → 2` (`+33.3 pts` overall SR), exposing the remaining `2` edge cases (`8.3%` lateral drift near tight human bubbles) for future dynamic velocity-obstacle constraints.
+* **Post-Training Pipeline Smoke Validation (PyTorch)**: Verified real SFT (`loss 5.6258 → 4.8404`), DPO (`preference_acc = 1.0`, positive margin), and GRPO (`k3 KL = 0.0765`) gradient updates directly over the synthesized JSONL datasets.
+
+---
+
+## Repository Structure
+
+```text
+.
+├── assets/tron1/
+│   ├── mjcf/                  # robot.xml (CPU MuJoCo) & robot_mjx.xml (MJX-native collisions)
+│   ├── meshes/                # 9 TRON1 STL meshes
+│   └── urdf/                  # robot.urdf + ros2_control & xacro definitions
+├── configs/                   # YAML recipes (PPO, GPU MJX 4096-env, Harness, Benchmark, Qwen2.5-VL LoRA)
+├── docker/                    # Dockerfile.cpu & Dockerfile.cuda
+├── docs/                      # architecture.md & RescueBot1Proposal.pdf
+├── results/                   # Measured benchmark JSONs, ONNX/Verifier checkpoints, and plots
+├── scripts/                   # End-to-end P1/P2/P3 runners + refactored TRON1 hardware utilities
+├── src/tron1_agi/
+│   ├── sim/                   # Tron1LocomotionEnv (Gymnasium), SubprocVecTron1Env, Tron1MJXEnv (JAX)
+│   ├── rl/                    # PyTorch PPO + ONNX export, Pure-JAX MJX PPO, PolicyRuntime, Benchmark
+│   ├── harness/               # Pydantic schemas, MuJoCoSimBackend, TronRealBackend, AsyncSafetyShield, Telemetry
+│   ├── eval/                  # Procedural 4-family tasks, VerifiableSimulatorJudge, FailureModeAnalyzer
+│   ├── agent/                 # <think>/<action> protocol, PhysicalFeasibilityVerifier, EmbodiedReasoningPlanner
+│   └── post_training/         # Trajectory synthesis, DPO/GRPO PyTorch losses, Qwen2.5-VL LoRA trainer
+└── tests/                     # Automated pytest suite spanning P0, P1, P2, and P3
+```
+
+---
+
+## Quickstart
+
+### 1. Installation
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install -e ".[rl,mjx,dev]"
+```
+
+### 2. Run Full Test Suite (P0–P3)
+
+```bash
+pytest
+```
+
+### 3. Reproduce P1, P2, and P3 Benchmarks Locally
+
+```bash
+# P1: Train Residual PPO, export ONNX, run JAX/MJX PPO + CPU vs MJX throughput benchmark
+python scripts/run_p1_rl_and_benchmark.py --timesteps 49152 --mjx-envs 64
+
+# P2: Run Unified Sim2Real Harness demo with ONNX policy, AsyncSafetyShield & telemetry replay
+python scripts/run_p2_harness_demo.py
+
+# P3: Synthesize ID datasets, calibrate Physical Verifier, smoke-test SFT/DPO/GRPO, run 24-task OOD ablation
+python scripts/run_p3_benchmark_and_posttrain.py --tasks-per-family 6
+```
+
+### 4. GPU Cluster Scaling (CUDA 12.4 — A100 / RTX 4090)
+
+```bash
+# Build CUDA container with JAX[cuda12] + MJX + Transformers/PEFT/TRL
+docker build -f docker/Dockerfile.cuda -t tron1-agi:cuda .
+
+# Scale MJX PPO to 4,096 parallel environments
+docker run --gpus all tron1-agi:cuda python3.11 scripts/run_p1_rl_and_benchmark.py --mjx-envs 4096 --mjx-updates 200
+
+# Run Qwen2.5-VL-3B/7B LoRA Post-Training (SFT -> DPO -> Verifiable GRPO)
+python -m tron1_agi.post_training.train_vlm --config configs/post_training_qwen25vl.yaml --stage sft
+python -m tron1_agi.post_training.train_vlm --config configs/post_training_qwen25vl.yaml --stage dpo
+python -m tron1_agi.post_training.train_vlm --config configs/post_training_qwen25vl.yaml --stage grpo
+```
+
+### 5. Real TRON1 Hardware Utilities
 
 ```bash
 export TRON_WS_URL=ws://10.192.1.2:5000
 export TRON_ACCID=WF_TRON1A_377
+
+python scripts/recover_startup_mode.py          # Probe DAMPING recovery & firmware commands
+python scripts/manual_control_wheeled.py        # Safe wheeled manual teleop with deadman & fault lock
+python scripts/camera_trigger_ml.py             # Pluggable YOLO/ONNX vision hazard e-stop
+mjpython scripts/keyboard_teleop_mujoco.py      # Interactive MuJoCo simulation teleop (macOS)
 ```
 
-### Manual control tuning
-
-`manual_control_wheeled.py` also supports profile overrides such as:
-
-```bash
-export TRON_CTRL_PROFILE=normal
-export TRON_STEP_VX=0.05
-export TRON_MAX_VX=0.45
-export TRON_ACCEL_VX=0.80
-```
-
-### Camera-triggered actions
-
-Examples:
-
-```bash
-export CAMERA_BACKEND=opencv
-export CAMERA_DEVICE=0
-export MODEL_PROVIDER=none
-export HOLD_SECONDS=1.5
-export COOLDOWN_SECONDS=0.5
-```
-
-For ML detectors:
-
-```bash
-export MODEL_PROVIDER=ultralytics
-export MODEL_CLASSES=person,car
-export MODEL_SCORE_THR=0.5
-```
-
-or
-
-```bash
-export MODEL_PROVIDER=onnx
-export MODEL_PATH=path/to/model.onnx
-```
-
-### RAG setup
-
-Examples:
-
-```bash
-export RECIPE_SUBSET_SIZE=20000
-export INTERACTIONS_CHUNK_SIZE=300000
-export CHROMA_DB_PATH=./chroma_db
-```
-
-Embedding configuration is delegated to your retriever module, typically through variables like:
-
-```bash
-export EMBEDDING_PROVIDER=...
-export EMBEDDING_MODEL=...
-```
-
-## Data Layout for RAG
-
-`setup_rag.py` expects a local structure like this:
-
-```text
-project_root/
-├── setup_rag.py
-├── data/
-│   ├── sample_recipes.json
-│   ├── technique_qna.json
-│   ├── RAW_recipes.csv
-│   └── RAW_interactions.csv
-└── modules/
-    └── rag_retriever.py
-```
-
-### Food.com ingestion
-
-To use Food.com data:
-
-1. Download the dataset from Kaggle.
-2. Place the files in `data/`.
-3. Run:
-
-```bash
-python setup_rag.py
-```
-
-If `RAW_recipes.csv` is missing, the script falls back to `sample_recipes.json`.
-
-## Usage
-
-### 1. Manual wheeled control
-
-```bash
-python manual_control_wheeled.py --ws-url ws://10.192.1.2:5000 --accid WF_TRON1A_377
-```
-
-Useful keys:
-
-- `1` stand
-- `2` wheel mode
-- `3` walk mode
-- `4` stair mode
-- `5` sit
-- `W/S` forward/backward target
-- `A/D` yaw turning
-- `Q/E` lateral target
-- `P/N/M` precision/normal/sport profile
-- `G` toggle gait
-- `R/F` height up/down
-- `Space` emergency stop
-- `Esc` quit
-
-### 2. Recover startup mode
-
-```bash
-python recover_startup_mode.py
-```
-
-This script:
-- connects to the robot
-- sends an emergency stop first for safety
-- probes candidate stand commands
-- probes candidate walk/wheel commands
-- prints a suggested environment override if a command works
-
-### 3. Camera-triggered stop logic
-
-```bash
-python camera_trigger_ml.py
-```
-
-Typical OpenCV demo:
-
-```bash
-export CAMERA_BACKEND=opencv
-export CAMERA_DEVICE=0
-export MODEL_PROVIDER=none
-python camera_trigger_ml.py
-```
-
-Ultralytics example:
-
-```bash
-export MODEL_PROVIDER=ultralytics
-export MODEL_CLASSES=person
-python camera_trigger_ml.py
-```
-
-ONNX example:
-
-```bash
-export MODEL_PROVIDER=onnx
-export MODEL_PATH=./model.onnx
-python camera_trigger_ml.py
-```
-
-### 4. MuJoCo keyboard teleop
-
-```bash
-python keyboard_teleop_mujoco.py
-```
-
-On macOS:
-
-```bash
-mjpython keyboard_teleop_mujoco.py
-```
-
-### 5. Build the recipe RAG index
-
-```bash
-python setup_rag.py
-```
-
-## Safety Notes
-
-These scripts can command real robot motion. Before running them on hardware:
-
-- verify network connectivity and the correct `TRON_ACCID`
-- keep a physical emergency stop available
-- test new behaviors in simulation first when possible
-- validate firmware-specific command names before relying on automation
-- treat camera-triggered actions as safety assists, not as a full certified safety system
-
-## Suggested Project Structure
-
-If you want to make this repository easier to maintain, consider reorganizing it like this:
-
-```text
-.
-├── robot/
-│   ├── tron_client.py
-│   ├── manual_control_wheeled.py
-│   ├── keyboard_teleop_mujoco.py
-│   ├── recover_startup_mode.py
-│   └── camera_trigger_ml.py
-├── rag/
-│   ├── setup_rag.py
-│   ├── data/
-│   └── modules/
-└── README.md
-```
-
-## Troubleshooting
-
-### WebSocket connection fails
-
-- Confirm the robot is reachable on the network.
-- Check `TRON_WS_URL` and `TRON_ACCID`.
-- Verify the robot firmware exposes the expected WebSocket endpoint.
-
-### Robot remains in DAMPING mode
-
-- Run `recover_startup_mode.py`.
-- If recovery still fails, use the official app/remote first, then rerun the probe.
-
-### Camera status does not become `OK`
-
-- Override `CAMERA_ENABLE_COMMANDS` for your firmware.
-- Check camera hardware state and robot status telemetry.
-
-### RAG indexing fails
-
-- Verify `modules/rag_retriever.py` exists.
-- Check that Chroma and embedding dependencies are installed.
-- Confirm `data/sample_recipes.json` or Food.com CSV files are present.
+---
 
 ## License
 
-Add your preferred license here, for example MIT, Apache-2.0, or a proprietary internal-use notice.
-
-## Acknowledgments
-
-- MuJoCo for simulation tooling
-- ChromaDB and your embedding stack for retrieval infrastructure
-- Food.com dataset contributors if using the recipe ingestion workflow
+MIT License.
