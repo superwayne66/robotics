@@ -35,20 +35,27 @@ def _run_stage_p1(args: argparse.Namespace, out_dir: Path) -> Dict[str, Any]:
 
     gpu_name = torch.cuda.get_device_name(0) if torch.cuda.is_available() else "CPU"
     vram_gb = round(torch.cuda.get_device_properties(0).total_memory / (1024**3), 1) if torch.cuda.is_available() else 0.0
-    print(f"[A100-P1] PyTorch device={gpu_name} ({vram_gb} GB) | JAX devices={jax.devices()} (backend={jax.default_backend()})")
+    print(f"[GPU-P1] PyTorch device={gpu_name} ({vram_gb} GB) | JAX devices={jax.devices()} (backend={jax.default_backend()})")
 
-    # 1. MJX CUDA scaling benchmark up to 4096 parallel envs
+    # Auto-adapt MJX env cap for 15-16 GB GPUs (e.g., Tesla T4) to avoid CUDA OOM
     env_counts = [int(x) for x in args.mjx_scaling.split(",") if x.strip()]
+    mjx_train_envs = args.mjx_envs
+    if torch.cuda.is_available() and vram_gb < 20.0:
+        env_counts = [n for n in env_counts if n <= 2048]
+        mjx_train_envs = min(mjx_train_envs, 1024)
+        print(f"[GPU-P1] Detected {vram_gb} GB GPU ({gpu_name}) -> capping MJX scaling to {env_counts}, PPO envs={mjx_train_envs}")
+
+    # 1. MJX CUDA scaling benchmark
     scaling = [benchmark_cpu_single(num_policy_steps=300)]
     scaling.extend(benchmark_mjx_parallel(env_counts=env_counts, policy_steps=40))
     for row in scaling:
         print(f"  [Scaling] {row['name']:36s} -> {row['physics_steps_per_sec']:12,.1f} physics SPS")
 
-    # 2. Large-scale end-to-end jitted MJX PPO on A100
-    print(f"[A100-P1] Running JAX/MJX GPU PPO ({args.mjx_envs} envs x {args.mjx_updates} updates)...")
+    # 2. Large-scale end-to-end jitted MJX PPO on GPU
+    print(f"[GPU-P1] Running JAX/MJX GPU PPO ({mjx_train_envs} envs x {args.mjx_updates} updates)...")
     mjx_ppo = train_mjx_ppo(
         MJXPPOConfig(
-            num_envs=args.mjx_envs,
+            num_envs=mjx_train_envs,
             unroll_length=16,
             num_updates=args.mjx_updates,
             num_epochs=4,
@@ -91,8 +98,8 @@ def _run_stage_p1(args: argparse.Namespace, out_dir: Path) -> Dict[str, Any]:
         "mjx_ppo_history_summary": {
             "first_update": mjx_ppo["history"][0],
             "last_update": mjx_ppo["history"][-1],
-            "total_env_steps": int(args.mjx_envs * 16 * args.mjx_updates),
-            "total_physics_steps": int(args.mjx_envs * 16 * args.mjx_updates * 10),
+            "total_env_steps": int(mjx_train_envs * 16 * args.mjx_updates),
+            "total_physics_steps": int(mjx_train_envs * 16 * args.mjx_updates * 10),
         },
         "ppo_torch_cuda": {k: v for k, v in ppo_torch.items() if k != "history"},
     }
@@ -112,14 +119,33 @@ def _run_stage_p3(args: argparse.Namespace, out_dir: Path) -> Dict[str, Any]:
 
     gpu_name = torch.cuda.get_device_name(0) if torch.cuda.is_available() else "CPU"
     vram_gb = round(torch.cuda.get_device_properties(0).total_memory / (1024**3), 1) if torch.cuda.is_available() else 0.0
-    print(f"[A100-P3] Running real {args.model} LoRA SFT -> DPO -> Online Verifiable GRPO on {gpu_name} ({vram_gb} GB)...")
+
+    # Auto-adapt model size and eval budget for 15-16 GB Turing GPUs (Tesla T4)
+    model_name = args.model
+    ood_per_fam = args.ood_per_family
+    grpo_prompts = args.grpo_prompts
+    eval_max_steps = 12
+    sft_max_samples = 260
+    if torch.cuda.is_available() and vram_gb < 20.0:
+        if "3B" in model_name or "7B" in model_name:
+            model_name = "Qwen/Qwen2.5-1.5B-Instruct"
+        ood_per_fam = min(ood_per_fam, 4)   # 16 unseen OOD tasks (4 per family) -> fast & thorough on T4
+        grpo_prompts = min(grpo_prompts, 12)
+        eval_max_steps = 10
+        sft_max_samples = 180
+        print(
+            f"[GPU-P3] Detected {vram_gb} GB GPU ({gpu_name}) -> auto-selected {model_name} (fp16), "
+            f"OOD={ood_per_fam*4} tasks, GRPO prompts={grpo_prompts}"
+        )
+
+    print(f"[GPU-P3] Running real {model_name} LoRA SFT -> DPO -> Online Verifiable GRPO on {gpu_name} ({vram_gb} GB)...")
 
     onnx_path = out_dir / "checkpoints" / "tron1_locomotion_ppo.onnx"
     policy_path = str(onnx_path) if onnx_path.exists() else None
     dataset_dir = out_dir / "datasets"
 
     id_tasks = generate_rescue_benchmark(split="id", tasks_per_family=args.id_per_family, base_seed=100)
-    ood_tasks = generate_rescue_benchmark(split="ood", tasks_per_family=args.ood_per_family, base_seed=900)
+    ood_tasks = generate_rescue_benchmark(split="ood", tasks_per_family=ood_per_fam, base_seed=900)
 
     synth = SimulatorTrajectorySynthesizer(policy_path=policy_path, seed=42)
     synth_res = synth.synthesize(id_tasks, dataset_dir)
@@ -128,17 +154,17 @@ def _run_stage_p3(args: argparse.Namespace, out_dir: Path) -> Dict[str, Any]:
     verifier.save(out_dir / "checkpoints" / "physical_verifier.json")
 
     qcfg = QwenPostTrainConfig(
-        model_name=args.model,
+        model_name=model_name,
         device="cuda" if torch.cuda.is_available() else "cpu",
         lora_r=16,
         lora_alpha=32,
         sft_epochs=args.sft_epochs,
-        sft_max_samples=260,
+        sft_max_samples=sft_max_samples,
         dpo_epochs=args.dpo_epochs,
-        grpo_num_prompts=args.grpo_prompts,
+        grpo_num_prompts=grpo_prompts,
         grpo_group_size=4,
         grpo_epochs=2,
-        eval_max_steps=12,
+        eval_max_steps=eval_max_steps,
     )
     qwen_res = run_mps_qwen_posttraining_suite(
         id_tasks=id_tasks,

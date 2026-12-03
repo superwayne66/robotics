@@ -355,12 +355,17 @@ def run_mps_qwen_posttraining_suite(
 
     if cfg.device == "mps" and torch.backends.mps.is_available():
         device = torch.device("mps")
+        load_dtype = torch.bfloat16
     elif torch.cuda.is_available():
         device = torch.device("cuda")
+        # Use native bf16 on Ampere/Ada/Hopper (A100/L4), native fp16 on Turing (T4)
+        load_dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
     else:
         device = torch.device("cpu")
+        load_dtype = torch.float32
 
-    print(f"[MPS-Qwen] Loading {cfg.model_name} on device={device} (bfloat16)...")
+    dtype_name = str(load_dtype).replace("torch.", "")
+    print(f"[GPU-Qwen] Loading {cfg.model_name} on device={device} ({dtype_name})...")
     t_load0 = time.perf_counter()
     tokenizer = AutoTokenizer.from_pretrained(cfg.model_name)
     if tokenizer.pad_token is None:
@@ -369,12 +374,12 @@ def run_mps_qwen_posttraining_suite(
     try:
         base_model = AutoModelForCausalLM.from_pretrained(
             cfg.model_name,
-            dtype=torch.bfloat16,
+            dtype=load_dtype,
         ).to(device)
     except TypeError:
         base_model = AutoModelForCausalLM.from_pretrained(
             cfg.model_name,
-            torch_dtype=torch.bfloat16,
+            torch_dtype=load_dtype,
         ).to(device)
     base_model.config.use_cache = True
     load_s = time.perf_counter() - t_load0
@@ -701,7 +706,7 @@ def run_mps_qwen_posttraining_suite(
         "hardware": {
             "device": str(device),
             "model_name": cfg.model_name,
-            "dtype": "bfloat16",
+            "dtype": dtype_name,
             "total_params_B": round(total_params / 1e9, 3),
             "lora_trainable_params_M": round(trainable_params / 1e6, 2),
             "lora_r": cfg.lora_r,
