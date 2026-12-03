@@ -33,7 +33,10 @@ wandb/
 .env
 *.pt
 *.pth
+*.safetensors
+results/lora_adapters/
 !results/checkpoints/*.onnx
+!results/checkpoints/*.onnx.data
 !results/*.json
 !results/*.png
 !results/*.md

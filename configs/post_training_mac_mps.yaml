@@ -1,0 +1,45 @@
+# Apple Silicon Metal GPU (MPS) Real Post-Training Configuration
+model:
+  base_model_name: Qwen/Qwen2.5-1.5B-Instruct
+  device: mps
+  dtype: bfloat16
+
+lora:
+  r: 16
+  lora_alpha: 32
+  lora_dropout: 0.05
+  target_modules:
+    - q_proj
+    - k_proj
+    - v_proj
+    - o_proj
+    - gate_proj
+    - up_proj
+    - down_proj
+
+synthesis:
+  id_tasks_per_family: 10    # 40 ID tasks -> ~260+ SFT turns, ~35+ DPO pairs
+  ood_tasks_per_family: 6    # 24 unseen OOD tasks
+
+sft:
+  epochs: 3
+  batch_size: 2
+  grad_accum: 4
+  learning_rate: 2.0e-4
+  max_length: 448
+
+dpo:
+  epochs: 3
+  beta: 0.1
+  learning_rate: 5.0e-5
+  max_length: 448
+
+grpo:
+  num_prompts: 16
+  group_size: 4
+  clip_eps: 0.2
+  kl_beta: 0.04
+  learning_rate: 2.0e-5
+  max_new_tokens: 140
+  temperature: 0.75
+  epochs_per_batch: 2

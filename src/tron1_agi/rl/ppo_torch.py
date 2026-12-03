@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
+import time
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
@@ -107,6 +108,7 @@ class DeployableActor(nn.Module):
 @dataclass
 class PPOConfig:
     seed: int = 42
+    device: str = "auto"  # "auto" | "mps" | "cuda" | "cpu"
     total_timesteps: int = 24576
     rollout_steps: int = 1024
     num_epochs: int = 6
@@ -120,6 +122,16 @@ class PPOConfig:
     max_grad_norm: float = 0.5
     target_kl: float = 0.025
     hidden_dims: List[int] = field(default_factory=lambda: [128, 128])
+
+
+def resolve_torch_device(preferred: str = "auto") -> torch.device:
+    if preferred != "auto":
+        return torch.device(preferred)
+    if torch.cuda.is_available():
+        return torch.device("cuda")
+    if hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+        return torch.device("mps")
+    return torch.device("cpu")
 
 
 def evaluate_locomotion_policy(
@@ -230,7 +242,9 @@ def train_ppo_torch(
 
     np.random.seed(cfg.seed)
     torch.manual_seed(cfg.seed)
-    device = torch.device("cpu")
+    device = resolve_torch_device(cfg.device)
+    t_train0 = time.perf_counter()
+    update_time_s = 0.0
 
     env = Tron1LocomotionEnv(ecfg, seed=cfg.seed)
     obs_dim = env.obs_dim
@@ -340,6 +354,7 @@ def train_ppo_torch(
         last_approx_kl = 0.0
         last_pg_loss = 0.0
         last_v_loss = 0.0
+        t_upd0 = time.perf_counter()
         for _epoch in range(cfg.num_epochs):
             np.random.shuffle(inds)
             for start in range(0, cfg.rollout_steps, cfg.minibatch_size):
@@ -364,6 +379,11 @@ def train_ppo_torch(
                 last_v_loss = float(v_loss.item())
             if cfg.target_kl > 0 and last_approx_kl > 1.5 * cfg.target_kl:
                 break
+        if device.type == "mps":
+            torch.mps.synchronize()
+        elif device.type == "cuda":
+            torch.cuda.synchronize()
+        update_time_s += time.perf_counter() - t_upd0
 
         history.append(
             {
@@ -419,11 +439,16 @@ def train_ppo_torch(
 
     exported_path: Optional[str] = None
     if onnx_output_path is not None:
-        exported = export_policy_onnx(policy, obs_rms, onnx_output_path, obs_dim=obs_dim)
+        exported = export_policy_onnx(policy.cpu(), obs_rms, onnx_output_path, obs_dim=obs_dim)
         exported_path = str(exported)
 
+    total_wall_s = max(time.perf_counter() - t_train0, 1e-6)
     return {
+        "device": str(device),
         "total_timesteps": int(num_updates * cfg.rollout_steps),
+        "wall_clock_seconds": round(total_wall_s, 2),
+        "ppo_update_seconds": round(update_time_s, 3),
+        "effective_steps_per_sec": round((num_updates * cfg.rollout_steps) / total_wall_s, 1),
         "baseline_lqr_eval": baseline_eval,
         "ppo_eval": ppo_eval,
         "onnx_path": exported_path,
