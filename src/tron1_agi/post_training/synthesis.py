@@ -18,14 +18,14 @@ from tron1_agi.harness.safety_shield import SafetyConfig
 from tron1_agi.harness.schema import ExecutionFeedback, SkillType, TelemetryRecord
 
 
-def run_episode(
+def _run_episode_with_pre_obs(
     backend: MuJoCoSimBackend,
     task: RescueTask,
     planner: EmbodiedReasoningPlanner,
     judge: VerifiableSimulatorJudge,
     bypass_safety_shield: bool = False,
-) -> Tuple[EpisodeOutcome, List[TelemetryRecord]]:
-    """Run one complete closed-loop episode on a RescueTask and evaluate via Verifiable Judge."""
+) -> Tuple[EpisodeOutcome, List[TelemetryRecord], List[Any]]:
+    """Run one closed-loop episode and also return exact pre-action observations per step."""
     orig_cfg = backend.safety.cfg
     if bypass_safety_shield:
         # Disable shield interventions for unaligned zero-shot baseline comparison
@@ -44,9 +44,11 @@ def run_episode(
         planner.reset()
         obs = backend.reset(scenario=task.to_scenario_dict())
         records: List[TelemetryRecord] = []
+        pre_observations: List[Any] = []
         last_fb: Optional[ExecutionFeedback] = None
 
         for step_idx in range(task.max_steps):
+            pre_observations.append(obs)
             parsed, plan_ms, v_score = planner.plan_step(
                 instruction=task.instruction,
                 obs=obs,
@@ -76,9 +78,23 @@ def run_episode(
                 break
 
         outcome = judge.evaluate_episode(task, records)
-        return outcome, records
+        return outcome, records, pre_observations
     finally:
         backend.safety.cfg = orig_cfg
+
+
+def run_episode(
+    backend: MuJoCoSimBackend,
+    task: RescueTask,
+    planner: EmbodiedReasoningPlanner,
+    judge: VerifiableSimulatorJudge,
+    bypass_safety_shield: bool = False,
+) -> Tuple[EpisodeOutcome, List[TelemetryRecord]]:
+    """Run one complete closed-loop episode on a RescueTask and evaluate via Verifiable Judge."""
+    outcome, records, _ = _run_episode_with_pre_obs(
+        backend, task, planner, judge, bypass_safety_shield=bypass_safety_shield
+    )
+    return outcome, records
 
 
 class SimulatorTrajectorySynthesizer:
@@ -117,17 +133,21 @@ class SimulatorTrajectorySynthesizer:
 
         try:
             for task in id_tasks:
-                t_out, t_recs = run_episode(backend, task, teacher_planner, self.judge, bypass_safety_shield=False)
-                w_out, w_recs = run_episode(backend, task, weak_planner, self.judge, bypass_safety_shield=True)
+                t_out, t_recs, t_pre_obs = _run_episode_with_pre_obs(
+                    backend, task, teacher_planner, self.judge, bypass_safety_shield=False
+                )
+                w_out, w_recs, w_pre_obs = _run_episode_with_pre_obs(
+                    backend, task, weak_planner, self.judge, bypass_safety_shield=True
+                )
 
                 if t_out.success:
                     teacher_successes += 1
                 if not w_out.success:
                     weak_failures += 1
 
-                # GRPO prompt entry (task + verifiable scenario config)
-                if t_recs:
-                    init_prompt = build_multimodal_prompt(task.instruction, t_recs[0].observation, None, 0)
+                # GRPO prompt entry using exact initial pre-action observation obs_0
+                if t_pre_obs:
+                    init_prompt = build_multimodal_prompt(task.instruction, t_pre_obs[0], None, 0)
                     grpo_rows.append(
                         {
                             "task_id": task.task_id,
@@ -138,11 +158,11 @@ class SimulatorTrajectorySynthesizer:
                         }
                     )
 
-                # Extract per-step SFT samples & Verifier positive features from verified successful teacher runs
+                # Extract strictly aligned (pre_obs_t -> action_t) SFT samples & Verifier positives
                 if t_out.success:
                     prev_fb = None
-                    for rec in t_recs:
-                        msgs = build_multimodal_prompt(task.instruction, rec.observation, prev_fb, rec.step_idx)
+                    for rec, pre_obs in zip(t_recs, t_pre_obs):
+                        msgs = build_multimodal_prompt(task.instruction, pre_obs, prev_fb, rec.step_idx)
                         assistant_text = format_reasoning_response(rec.thought, rec.feedback.executed_action)
                         sft_rows.append(
                             {
@@ -159,29 +179,65 @@ class SimulatorTrajectorySynthesizer:
                             and not (rec.feedback.safety_intervened and rec.feedback.status == "safety_stop")
                         )
                         verifier_features.append(
-                            extract_physical_features(rec.observation, rec.feedback.executed_action, task.instruction)
+                            extract_physical_features(pre_obs, rec.feedback.executed_action, task.instruction)
                         )
                         verifier_labels.append(step_ok)
                         prev_fb = rec.feedback
 
-                # Mine Hard Negative transitions & DPO preference pairs from weak/unaligned rollouts
-                if t_out.verifiable_reward > w_out.verifiable_reward and t_recs and w_recs:
-                    prompt_msgs = build_multimodal_prompt(task.instruction, t_recs[0].observation, None, 0)
+                # Mine verified DPO preference pairs strictly from successful teacher runs on aligned pre_obs_0
+                if t_out.success and t_out.verifiable_reward > w_out.verifiable_reward and t_recs and w_recs:
+                    prompt_msgs = build_multimodal_prompt(task.instruction, t_pre_obs[0], None, 0)
                     chosen_txt = format_reasoning_response(t_recs[0].thought, t_recs[0].feedback.executed_action)
                     rejected_txt = format_reasoning_response(w_recs[0].thought, w_recs[0].feedback.requested_action)
-                    dpo_rows.append(
-                        {
-                            "task_id": task.task_id,
-                            "family": task.family,
-                            "prompt": prompt_msgs,
-                            "chosen": chosen_txt,
-                            "rejected": rejected_txt,
-                            "chosen_reward": t_out.verifiable_reward,
-                            "rejected_reward": w_out.verifiable_reward,
-                        }
-                    )
+                    if chosen_txt != rejected_txt:
+                        dpo_rows.append(
+                            {
+                                "task_id": task.task_id,
+                                "family": task.family,
+                                "prompt": prompt_msgs,
+                                "chosen": chosen_txt,
+                                "rejected": rejected_txt,
+                                "chosen_reward": t_out.verifiable_reward,
+                                "rejected_reward": w_out.verifiable_reward,
+                            }
+                        )
 
-                for rec in w_recs:
+                    # Also mine on-state counterfactual preference pairs on critical mid-episode steps
+                    weak_planner.reset()
+                    prev_fb = None
+                    for idx_s, (rec, pre_obs) in enumerate(zip(t_recs, t_pre_obs)):
+                        if idx_s == 0:
+                            prev_fb = rec.feedback
+                            continue
+                        w_parsed, _, _ = weak_planner.plan_step(task.instruction, pre_obs, prev_fb, rec.step_idx)
+                        c_act = rec.feedback.executed_action
+                        w_act = w_parsed.action
+                        differs = (
+                            c_act.skill != w_act.skill
+                            or (c_act.target_height is not None and w_act.target_height is None)
+                            or abs(c_act.vx - w_act.vx) > 0.35
+                            or abs(c_act.wz - w_act.wz) > 0.55
+                        )
+                        if differs:
+                            step_prompt = build_multimodal_prompt(task.instruction, pre_obs, prev_fb, rec.step_idx)
+                            c_txt = format_reasoning_response(rec.thought, c_act)
+                            r_txt = format_reasoning_response(w_parsed.thought, w_act)
+                            if c_txt != r_txt:
+                                dpo_rows.append(
+                                    {
+                                        "task_id": f"{task.task_id}_s{rec.step_idx}",
+                                        "family": task.family,
+                                        "prompt": step_prompt,
+                                        "chosen": c_txt,
+                                        "rejected": r_txt,
+                                        "chosen_reward": t_out.verifiable_reward,
+                                        "rejected_reward": w_out.verifiable_reward,
+                                    }
+                                )
+                            break
+                        prev_fb = rec.feedback
+
+                for rec, pre_obs in zip(w_recs, w_pre_obs):
                     unsafe_or_bad = (
                         rec.feedback.collision_count > 0
                         or rec.feedback.fall_detected
@@ -191,12 +247,12 @@ class SimulatorTrajectorySynthesizer:
                             and h.distance_m < 0.75
                             and abs(h.bearing_rad) < 0.65
                             and rec.feedback.requested_action.vx > 0.1
-                            for h in rec.observation.hazards
+                            for h in pre_obs.hazards
                         )
                     )
                     if unsafe_or_bad:
                         verifier_features.append(
-                            extract_physical_features(rec.observation, rec.feedback.requested_action, task.instruction)
+                            extract_physical_features(pre_obs, rec.feedback.requested_action, task.instruction)
                         )
                         verifier_labels.append(0)
         finally:

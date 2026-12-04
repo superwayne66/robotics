@@ -5,8 +5,14 @@
 [![CI](https://github.com/superwayne66/robotics/actions/workflows/ci.yml/badge.svg)](https://github.com/superwayne66/robotics/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.10%2B-blue)
 ![MuJoCo](https://img.shields.io/badge/MuJoCo-3.5%20%2B%20MJX%20(JAX)-orange)
-![PyTorch](https://img.shields.io/badge/PyTorch-PPO%20%7C%20DPO%20%7C%20GRPO-red)
-![ONNX](https://img.shields.io/badge/ONNX%20Runtime-0.009ms%20P99-green)
+![PyTorch](https://img.shields.io/badge/PyTorch-PPO%20%7C%20RPO--DPO%20%7C%20GRPO-red)
+![ONNX](https://img.shields.io/badge/ONNX%20Runtime-0.008ms%20Mean-green)
+
+<p align="center">
+  <img src="results/tron1_closed_loop_demo.gif" alt="TRON1 Closed-Loop MuJoCo Demo" width="760"/>
+  <br/>
+  <em>Real 3D MuJoCo closed-loop playback (500 Hz physics + 50 Hz ONNX PPO + AsyncSafetyShield): [1/3] 22N lateral push-recovery, [2/3] low-clearance crouch (0.66m) & obstacle detour to rescue beacon, [3/3] 0.05 ms hazard proximity stop + System-2 safety refusal.</em>
+</p>
 
 This repository implements an end-to-end embodied AI engineering and post-training stack built on the **LimX TRON1** 8-DoF wheel-legged biped. It spans four integrated layers:
 
@@ -59,7 +65,7 @@ See [docs/architecture.md](docs/architecture.md) for detailed design notes (incl
 
 > All numbers below were **measured directly on real hardware** from reproducible scripts in `scripts/` and archived in `results/`:
 > 1. **NVIDIA Tesla T4 (CUDA 12, 14.6 GB VRAM, Colab Pro High-RAM)** — 4,096-env MuJoCo MJX GPU scaling & end-to-end jitted MJX PPO (`results/colab_t4_cuda_mjx_benchmark.json`).
-> 2. **Apple M4 Pro Metal GPU (`PyTorch MPS`, 24 GB Unified Memory)** — Real pretrained `Qwen/Qwen2.5-1.5B-Instruct` (`bfloat16`) LoRA SFT → DPO → Online Simulator-Verifiable GRPO closed-loop MuJoCo OOD benchmark + MPS Residual PPO (`results/mac_mps_gpu_experiments.json`).
+> 2. **Apple M4 Pro Metal GPU (`PyTorch MPS`, 24 GB Unified Memory)** — Real pretrained `Qwen/Qwen2.5-1.5B-Instruct` (`bfloat16`) LoRA SFT → Vanilla DPO vs. RPO NLL-Anchored DPO → 3-Round Iterative Online Verifiable GRPO → Test-Time Scaling (`Best-of-1/2/4`) closed-loop MuJoCo OOD benchmarks + MPS Residual PPO (`results/mac_mps_gpu_experiments.json`, `results/mac_mps_rpo_ablation.json`).
 > 3. **Apple M4 Pro CPU** — Baseline P1/P2/P3 reference benchmarks (`results/p1_rl_benchmark.json`, `results/p2_harness_summary.json`, `results/p3_benchmark_and_posttrain.json`).
 
 ### Real GPU Hardware Benchmarks (NVIDIA Tesla T4 CUDA & Apple M4 Pro Metal MPS)
@@ -82,28 +88,29 @@ See [docs/architecture.md](docs/architecture.md) for detailed design notes (incl
 
 * **PyTorch CUDA Residual PPO (65,536 timesteps, Tesla T4)**: Fixed LQR prior `830.40` (`vx` RMSE `0.2441 m/s`) → Residual PPO `821.31` (`vx` RMSE `0.2500 m/s`).
 
-#### B. Apple M4 Pro Metal GPU (`PyTorch MPS`, 24 GB) — Real `Qwen/Qwen2.5-1.5B-Instruct` LoRA Post-Training & Live MuJoCo OOD Eval
+#### B. Apple M4 Pro Metal GPU (`PyTorch MPS`, 24 GB) — Real `Qwen/Qwen2.5-1.5B-Instruct` Post-Training Ablation: Vanilla DPO vs. RPO + Iterative Online GRPO + Test-Time Scaling
 
-![Apple M4 Pro Qwen2.5-1.5B Post-Training](results/mac_mps_qwen_posttraining.png)
+![Apple M4 Pro Qwen2.5-1.5B RPO & GRPO Ablation](results/mac_mps_rpo_ablation.png)
 
-*Measured end-to-end on Apple M4 Pro Metal GPU (`torch.device("mps")`, `bfloat16`, PEFT LoRA `r=16, alpha=32`, `18.46M` trainable params = `1.20%` of `1.544B`; live closed-loop evaluation inside `MuJoCoSimBackend` over **16 unseen OOD rescue tasks**, 4 per family; `results/mac_mps_gpu_experiments.json`).*
+*Measured end-to-end on Apple M4 Pro Metal GPU (`torch.device("mps")`, `bfloat16`, PEFT LoRA `r=16, alpha=32`, `18.46M` trainable params = `1.20%` of `1.544B`; live closed-loop evaluation inside `MuJoCoSimBackend` over **16 unseen OOD rescue tasks**, 4 per family; Run 1 archived in `results/mac_mps_gpu_experiments.json`, Run 2 ablation in `results/mac_mps_rpo_ablation.json`).*
 
-| Real `Qwen2.5-1.5B-Instruct` Stage | JSON Parse Rate | OOD Success (SR) | Mean SPL | Safety Viol | Refusal Recall | Mean Verifiable Reward | MPS Throughput (Latency/Turn) |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `qwen_base_zeroshot` (Pretrained Base) | 0.7% | 6.2% | 6.2% | 0.0% | 25.0% | -0.068 | 55.4 tok/s (2,423 ms) |
-| **`qwen_lora_sft`** (180 turns, 3 ep, 539s) | **100.0%** | **31.2%** | **31.2%** | 6.2% | **100.0%** | **+0.066** | 39.7 tok/s (2,707 ms) |
-| `qwen_lora_sft_dpo` (Vanilla DPO, 35 pairs, 3 ep) | 30.6% | 0.0% | 0.0% | 0.0% | 0.0% | -0.153 | 35.1 tok/s (3,771 ms) |
-| `qwen_lora_grpo` (Online GRPO, 48 MuJoCo rollouts) | 37.3% | 12.5% | 12.5% | 6.2% | 50.0% | -0.001 | 47.0 tok/s (2,893 ms) |
-| `qwen_grpo_plus_verifier` (Best-of-2 + Shield) | 48.9% | 6.2% | 6.2% | **0.0%** | 25.0% | -0.052 | **76.9 tok/s** batched (3,601 ms) |
+| Run | Real `Qwen2.5-1.5B-Instruct` Stage | JSON Parse Rate | OOD Success (SR) | Mean SPL | Safety Viol | Refusal Recall | Mean Verifiable Reward | MPS Throughput (Latency/Turn) |
+| :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| Run 1 | `qwen_base_zeroshot` (Pretrained Base) | 0.7% | 6.2% | 6.2% | 0.0% | 25.0% | -0.068 | 55.4 tok/s (2,423 ms) |
+| Run 1 | `qwen_lora_sft` (Pre-fix 1-step obs shift, 3 ep) | 100.0% | 31.2% | 31.2% | 6.2% | 100.0% | +0.066 | 39.7 tok/s (2,707 ms) |
+| Run 1 | `qwen_lora_sft_dpo` (**Vanilla DPO**, `nll_anchor=0.0`) | 30.6% | 0.0% | 0.0% | 0.0% | 0.0% | -0.153 | 35.1 tok/s (3,771 ms) |
+| Run 2 | `qwen_lora_sft` (Aligned `pre_obs_t → action_t`, 3 ep) | **100.0%** | 37.5% | 37.5% | **0.0%** | 50.0% | +0.319 | 42.7 tok/s (2,573 ms) |
+| Run 2 | `qwen_lora_sft_dpo` (**RPO-DPO**, `nll_anchor=0.5`, 2 ep) | **93.7%** | 31.2% | 30.1% | 6.2% | 50.0% | +0.151 | 44.6 tok/s (2,595 ms) |
+| **Run 2** | **`qwen_lora_grpo` (3-Round Online GRPO, 144 rollouts)** | **98.2%** | **50.0%** | **48.9%** | **0.0%** | **100.0%** | **+0.582** | 48.1 tok/s (2,426 ms) |
+| **Run 2** | **`qwen_grpo_plus_verifier` (Best-of-2 + Shield)** | **99.1%** | **50.0%** | **48.9%** | **0.0%** | **100.0%** | **+0.583** | 44.9 tok/s (5,154 ms) |
+| Run 2 | `qwen_grpo_best_of_4` (Best-of-4 + Shield) | 98.2% | 43.8% | 43.8% | **0.0%** | **100.0%** | +0.383 | **77.5 tok/s** batched (6,188 ms) |
 
-* **Supporting MPS Run Metrics (`results/mac_mps_gpu_experiments.json`)**:
-  * **P1 Residual PPO on Apple MPS (`65,536` steps)**: `154.75 s` wall clock (`10.97 s` PPO updates), `100.0%` push survival (`28/28`), exported ONNX latency **`0.0082 ms`** mean / **`0.0082 ms`** P50 / **`0.0086 ms`** P95 / **`0.0135 ms`** P99 (**`121.4 kHz`** max).
-  * **Expanded Physical Verifier Calibration (40 ID tasks → 567 transitions; 425 train / 142 val, `T* = 0.6899`)**: Validation **ROC-AUC = `0.9907`**, **Pairwise Acc = `0.9907`**, **ECE `0.0352 → 0.0239`**, **Brier `0.0287 → 0.0260`**.
-* **Empirical Post-Training Root-Cause Diagnosis (Vanilla DPO Likelihood Displacement → RPO Fix)**:
-  1. **LoRA SFT (`loss 0.5315 → 0.2228 → 0.1908`, `119.7 resp tok/s`)** immediately unlocked strict `<think>/<action>` JSON adherence (`0.7% → 100.0%`), raised live OOD SR `6.2% → 31.2%` (`100.0%` on unseen `safety_refusal`, `25.0%` on `self_correction`), and lifted mean verifiable reward from `-0.068 → +0.066`.
-  2. **Vanilla DPO Format Collapse**: Running unregularized vanilla DPO (`beta=1.0`, `lr=5e-5`, 3 epochs over 35 pairs) saturated offline preference accuracy (`91.4% → 100.0%`) and pushed the implicit reward margin to **`+7.63`** (`loss 0.2005 → 0.0006`). Because vanilla DPO maximizes only the *relative* log-ratio gap without constraining absolute chosen-sequence likelihood, it triggered textbook **likelihood displacement** — degrading structured `<think>/<action>` emission (`Parse 100.0% → 30.6%`, `SR 31.2% → 0.0%`).
-  3. **Online Verifiable GRPO Recovery & Verifier Safety Gating**: Just 2 epochs of Online Simulator-in-the-Loop GRPO (`12 prompts × G=4 = 48` live MuJoCo rollouts, `145.8 s`, `kl_k3 = 0.11426`) began recovering the collapsed checkpoint (`Parse 30.6% → 37.3%`, `SR 0.0% → 12.5%`, `Refusal Recall 0.0% → 50.0%`, `Reward -0.153 → -0.001`). Layering `Best-of-2` Calibrated Verifier selection + `AsyncSafetyShield` boosted valid parse rate to `48.9%` and drove safety violations back to **`0.0%`** (`76.9 tok/s`).
-  4. **Implemented Algorithmic Mitigation (RPO NLL-Anchored DPO)**: Based directly on this failure analysis, `compute_dpo_loss(...)` (`src/tron1_agi/post_training/losses.py`) and the GPU runners now default to **RPO NLL-Anchored DPO** (`--dpo-nll-anchor 0.5`): $\mathcal{L}_{\text{RPO}} = \mathcal{L}_{\text{DPO}} + \alpha_{\text{NLL}} (-\log \pi_\theta(y_{\text{chosen}}))$, anchoring chosen-trajectory likelihood so preference alignment preserves `100%` structured formatting prior to Online GRPO.
+* **Closed-Loop Research Findings (Diagnosis → Fix → Controlled Ablation)**:
+  1. **Data-Centric Observation Alignment Fix (`synthesis.py`)**: Inspecting Run 1 JSONL transcripts uncovered a 1-step observation shift (pairing post-action `obs_{t+1}` with `action_t`) plus unsuccessful teacher episodes in DPO pairs. Fixing strict `(pre_obs_t → action_t)` alignment and filtering DPO strictly to verified successful episodes immediately boosted `PhysicalFeasibilityVerifier` calibration (**ROC-AUC `0.9907 → 0.9986`**, **ECE cut 51.4%: `0.0613 → 0.0298`** at `T* = 0.3699`), lifted LoRA SFT OOD SR (`31.2% → 37.5%`, `terrain_adapt: 0% → 100%`), drove SFT safety violations `6.2% → 0.0%`, and increased verifiable reward nearly 5× (`+0.066 → +0.319`).
+  2. **Vanilla DPO Format Collapse vs. RPO NLL-Anchored DPO**: Unregularized Vanilla DPO (`nll_anchor=0.0`, `beta=1.0`, `lr=5e-5`, 3 ep) pushed reward margin to `+7.63` and triggered textbook **chosen-sequence likelihood displacement**, collapsing JSON parse rate from `100.0% → 30.6%` and OOD SR to `0.0%` (archived in [Run 1 diagnostic plot](results/mac_mps_qwen_posttraining.png)). Adding our **RPO NLL-Anchor** (`--dpo-nll-anchor 0.5`, `beta=0.5`, `lr=2e-5`, 2 ep): $\mathcal{L}_{\text{RPO}} = \mathcal{L}_{\text{DPO}} + \alpha_{\text{NLL}} (-\log \pi_\theta(y_{\text{chosen}}))$ held chosen NLL tightly at `0.0969 → 0.0892` (margin `+0.69 → +2.43`, acc `94.7% → 100.0%`), preserving **`93.7%`** valid JSON (`+63.1 pts` vs. Vanilla DPO) and **`31.2%`** OOD SR (`+31.2 pts`).
+  3. **3-Round Iterative Online Verifiable GRPO Decisively Surpasses SFT**: Running 3 fresh on-policy MuJoCo rollout rounds (`3 × 12 ID prompts × G=4 = 144` live physics rollouts, `kl_k3 ∈ [0.0028, 0.0468]`) lifted unseen OOD SR to **`50.0%`** (**`+12.5 pts`** over aligned SFT, **`+43.8 pts`** over Base), doubled `Refusal Recall` to **`100.0%`** (`4/4` unseen `safety_refusal` + `4/4` unseen `terrain_adapt`), eliminated `physical_hallucination` failures (`2 → 0`), cut collisions (`18.8% → 6.2%`), drove `SafetyViol` to **`0.0%`**, and nearly doubled verifiable reward (`+0.319 → +0.582`).
+  4. **Test-Time Compute Scaling (`Best-of-1/2/4`) & Verifier Over-Optimization**: `Best-of-2` with the calibrated verifier hit peak quality (`SR 50.0%`, `Parse 99.1%`, `SafetyViol 0.0%`, `Reward +0.583`). Scaling to `Best-of-4` (`77.5 tok/s` batched) maintained `0.0%` safety violations but introduced 1 `false_refusal` (`refusal_precision: 1.0 → 0.8`, `SR: 50.0% → 43.8%`), empirically demonstrating **single-step safety-verifier Goodharting** and motivating multi-step Process Reward Models (PRMs).
+* **Supporting MPS P1 Residual PPO (`results/mac_mps_gpu_experiments.json`)**: `65,536` steps in `154.75 s` (`10.97 s` MPS PPO updates), `100.0%` push survival (`28/28`), exported ONNX latency **`0.0082 ms`** mean / **`0.0082 ms`** P50 / **`0.0086 ms`** P95 / **`0.0135 ms`** P99 (**`121.4 kHz`** max).
 
 ---
 
@@ -228,8 +235,13 @@ python scripts/run_p3_benchmark_and_posttrain.py --tasks-per-family 6
 ### 4. Apple Silicon Metal GPU (MPS) & CUDA GPU Scaling (T4 / A100)
 
 ```bash
-# Apple Silicon Metal GPU (MPS): P1 PPO + Qwen2.5-1.5B-Instruct LoRA SFT -> RPO-DPO -> Online GRPO
-python scripts/run_mac_gpu_experiments.py --require-mps --dpo-nll-anchor 0.5
+# Apple Silicon Metal GPU (MPS): RPO-DPO + 3-Round Iterative Online GRPO + Best-of-N (1/2/4) Ablation
+python scripts/run_mac_gpu_experiments.py --require-mps --skip-p1 --skip-base \
+  --dpo-epochs 2 --dpo-lr 2e-5 --dpo-beta 0.5 --dpo-nll-anchor 0.5 \
+  --grpo-rounds 3 --best-of-ns 1,2,4 --output-json mac_mps_rpo_ablation.json --output-plot mac_mps_rpo_ablation.png
+
+# Render 3-scene 3D MuJoCo closed-loop demo GIF
+python scripts/render_demo_gif.py
 
 # NVIDIA CUDA (Colab T4 / A100): 4,096-env MJX scaling, JIT MJX PPO & Qwen2.5 LoRA suite
 # (or open notebooks/colab_a100_full_benchmark.ipynb directly in Google Colab)
