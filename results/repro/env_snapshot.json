@@ -1,0 +1,27 @@
+{
+  "python": "3.12.12",
+  "platform": "macOS-27.2.1-arm64-arm-64bit",
+  "machine": "arm64",
+  "processor": "arm",
+  "torch_device": "mps",
+  "git": {
+    "commit_sha": "173e312906179ad84863878d007800b17b9bc577",
+    "dirty": true
+  },
+  "packages": {
+    "torch": "2.15.0",
+    "transformers": "5.25.1",
+    "peft": "0.22.0",
+    "accelerate": "1.16.0",
+    "mujoco": "4.1.0",
+    "mujoco-mjx": "4.1.0",
+    "jax": "0.12.1",
+    "onnx": "1.23.2",
+    "onnxscript": "0.7.2",
+    "onnxruntime": "1.32.0",
+    "scikit-learn": "1.9.1",
+    "pydantic": "2.14.4",
+    "numpy": "2.5.5",
+    "scipy": "1.18.1"
+  }
+}

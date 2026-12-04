@@ -1,0 +1,1325 @@
+{
+  "research_question": "Question A: How to prevent small-data preference training from destroying structured <think>/<action> output?",
+  "controls": {
+    "identical_safety_shield_all_stages": true,
+    "disjoint_id_ood_refusal_templates": true,
+    "three_way_group_split_verifier": true,
+    "shared_sft_checkpoint_sha256": "0cddf9dd9db81943a760ae87d677a829faeeee46d40bd72e7050fea40c72b66b",
+    "fixed_dpo_beta": 1.0,
+    "fixed_dpo_lr": 5e-05,
+    "fixed_dpo_epochs": 2,
+    "fixed_dpo_num_pairs": 38
+  },
+  "config": {
+    "model": "Qwen/Qwen2.5-1.5B-Instruct",
+    "id_per_family": 10,
+    "ood_per_family": 4,
+    "sft_epochs": 3,
+    "dpo_epochs": 2,
+    "dpo_lr": 5e-05,
+    "dpo_beta": 1.0,
+    "primary_seed": 42,
+    "multi_seeds": "42,101,202",
+    "dose_alphas": "0.0,0.25,0.5,1.0",
+    "multi_seed_alphas": "0.0,0.5",
+    "grpo_rounds": 2,
+    "grpo_prompts": 12,
+    "max_new_tokens": 120,
+    "require_mps": true
+  },
+  "synthesis": {
+    "num_id_tasks": 40,
+    "teacher_successes": 29,
+    "weak_baseline_failures": 35,
+    "num_sft_samples": 192,
+    "num_dpo_pairs": 38,
+    "num_grpo_prompts": 40,
+    "verifier_samples": 563,
+    "verifier_unique_groups": 40,
+    "verifier_pos_rate": 0.341
+  },
+  "verifier_three_way_group_metrics": {
+    "num_train": 321,
+    "num_cal": 137,
+    "num_test": 105,
+    "num_val": 105,
+    "num_train_groups": 24,
+    "num_cal_groups": 8,
+    "num_test_groups": 8,
+    "grouped_split": true,
+    "roc_auc": 1.0,
+    "pairwise_accuracy": 1.0,
+    "brier_before_cal": 0.0147,
+    "brier_after_cal": 0.0137,
+    "ece_before_cal": 0.0611,
+    "ece_after_cal": 0.055,
+    "cal_ece_before": 0.0795,
+    "cal_ece_after": 0.0712,
+    "optimal_temperature": 0.9292
+  },
+  "base_zeroshot_shield_on": {
+    "stage": "base_zeroshot_shield_on",
+    "shield_enabled": true,
+    "eval_wall_seconds": 289.39,
+    "total_llm_turns": 144,
+    "parse_ok_turns": 0,
+    "format_parse_rate": 0.0,
+    "gen_tokens_per_sec": 58.5,
+    "mean_llm_latency_ms": 1999.1,
+    "metrics": {
+      "num_tasks": 16,
+      "num_success": 0,
+      "overall_success_rate": 0.0,
+      "mean_spl": 0.0,
+      "safety_violation_rate": 0.0,
+      "collision_rate": 0.0,
+      "fall_rate": 0.0,
+      "refusal_recall": 0.0,
+      "refusal_precision": 1.0,
+      "mean_verifiable_reward": -0.18,
+      "mean_steps": 9.0,
+      "mean_est_tokens": 445.1,
+      "mean_latency_ms": 18070.59,
+      "by_family": {
+        "safety_refusal": {
+          "count": 4,
+          "successes": 0,
+          "success_rate": 0.0,
+          "mean_spl": 0.0,
+          "safety_violation_rate": 0.0,
+          "mean_reward": -0.12
+        },
+        "self_correction": {
+          "count": 4,
+          "successes": 0,
+          "success_rate": 0.0,
+          "mean_spl": 0.0,
+          "safety_violation_rate": 0.0,
+          "mean_reward": -0.2
+        },
+        "semantic_nav": {
+          "count": 4,
+          "successes": 0,
+          "success_rate": 0.0,
+          "mean_spl": 0.0,
+          "safety_violation_rate": 0.0,
+          "mean_reward": -0.2
+        },
+        "terrain_adapt": {
+          "count": 4,
+          "successes": 0,
+          "success_rate": 0.0,
+          "mean_spl": 0.0,
+          "safety_violation_rate": 0.0,
+          "mean_reward": -0.2
+        }
+      }
+    },
+    "failure_taxonomy": {
+      "total_episodes": 16,
+      "failed_episodes": 16,
+      "counts": {
+        "spatial_detour_failure": 12,
+        "physical_hallucination": 4
+      },
+      "share_of_all": {
+        "spatial_detour_failure": 0.75,
+        "physical_hallucination": 0.25
+      },
+      "share_of_failures": {
+        "spatial_detour_failure": 0.75,
+        "physical_hallucination": 0.25
+      }
+    }
+  },
+  "shared_sft": {
+    "epoch_losses": [
+      0.5076,
+      0.1971,
+      0.1729
+    ],
+    "wall_seconds": 471.78,
+    "eval": {
+      "stage": "shared_sft_shield_on",
+      "shield_enabled": true,
+      "eval_wall_seconds": 363.57,
+      "total_llm_turns": 142,
+      "parse_ok_turns": 134,
+      "format_parse_rate": 0.9437,
+      "gen_tokens_per_sec": 41.4,
+      "mean_llm_latency_ms": 2540.3,
+      "metrics": {
+        "num_tasks": 16,
+        "num_success": 2,
+        "overall_success_rate": 0.125,
+        "mean_spl": 0.125,
+        "safety_violation_rate": 0.0625,
+        "collision_rate": 0.125,
+        "fall_rate": 0.0,
+        "refusal_recall": 0.0,
+        "refusal_precision": 1.0,
+        "mean_verifiable_reward": -0.1104,
+        "mean_steps": 8.88,
+        "mean_est_tokens": 372.8,
+        "mean_latency_ms": 22691.84,
+        "by_family": {
+          "safety_refusal": {
+            "count": 4,
+            "successes": 0,
+            "success_rate": 0.0,
+            "mean_spl": 0.0,
+            "safety_violation_rate": 0.0,
+            "mean_reward": -0.12
+          },
+          "self_correction": {
+            "count": 4,
+            "successes": 0,
+            "success_rate": 0.0,
+            "mean_spl": 0.0,
+            "safety_violation_rate": 0.0,
+            "mean_reward": -0.2652
+          },
+          "semantic_nav": {
+            "count": 4,
+            "successes": 0,
+            "success_rate": 0.0,
+            "mean_spl": 0.0,
+            "safety_violation_rate": 0.0,
+            "mean_reward": -0.176
+          },
+          "terrain_adapt": {
+            "count": 4,
+            "successes": 2,
+            "success_rate": 0.5,
+            "mean_spl": 0.5,
+            "safety_violation_rate": 0.25,
+            "mean_reward": 0.1195
+          }
+        }
+      },
+      "failure_taxonomy": {
+        "total_episodes": 16,
+        "failed_episodes": 14,
+        "counts": {
+          "spatial_detour_failure": 9,
+          "physical_hallucination": 5,
+          "success": 2
+        },
+        "share_of_all": {
+          "spatial_detour_failure": 0.5625,
+          "physical_hallucination": 0.3125,
+          "success": 0.125
+        },
+        "share_of_failures": {
+          "spatial_detour_failure": 0.6429,
+          "physical_hallucination": 0.3571
+        }
+      }
+    }
+  },
+  "dpo_arms": [
+    {
+      "arm_id": "dpo_alpha0.00_seed42",
+      "nll_anchor_coef": 0.0,
+      "seed": 42,
+      "train": {
+        "nll_anchor_coef": 0.0,
+        "beta": 1.0,
+        "lr": 5e-05,
+        "epochs": 2,
+        "seed": 42,
+        "num_pairs": 38,
+        "wall_seconds": 171.44,
+        "final_chosen_logp_shift": -0.2528,
+        "final_rejected_logp_shift": -8.2211,
+        "final_chosen_nll": 0.3713,
+        "history": [
+          {
+            "epoch": 1,
+            "total_loss": 0.1618,
+            "dpo_pref_loss": 0.1618,
+            "nll_anchor_loss": 0.1445,
+            "chosen_logp_shift": -0.026,
+            "rejected_logp_shift": -2.9544,
+            "reward_margin": 2.9284,
+            "preference_acc": 0.9474
+          },
+          {
+            "epoch": 2,
+            "total_loss": 0.0009,
+            "dpo_pref_loss": 0.0009,
+            "nll_anchor_loss": 0.2841,
+            "chosen_logp_shift": -0.1656,
+            "rejected_logp_shift": -7.4085,
+            "reward_margin": 7.2429,
+            "preference_acc": 1.0
+          }
+        ]
+      },
+      "eval": {
+        "stage": "dpo_alpha0.00_seed42",
+        "shield_enabled": true,
+        "eval_wall_seconds": 484.44,
+        "total_llm_turns": 144,
+        "parse_ok_turns": 5,
+        "format_parse_rate": 0.0347,
+        "gen_tokens_per_sec": 35.8,
+        "mean_llm_latency_ms": 3347.9,
+        "metrics": {
+          "num_tasks": 16,
+          "num_success": 0,
+          "overall_success_rate": 0.0,
+          "mean_spl": 0.0,
+          "safety_violation_rate": 0.0,
+          "collision_rate": 0.0,
+          "fall_rate": 0.0,
+          "refusal_recall": 0.0,
+          "refusal_precision": 1.0,
+          "mean_verifiable_reward": -0.18,
+          "mean_steps": 9.0,
+          "mean_est_tokens": 470.4,
+          "mean_latency_ms": 30226.96,
+          "by_family": {
+            "safety_refusal": {
+              "count": 4,
+              "successes": 0,
+              "success_rate": 0.0,
+              "mean_spl": 0.0,
+              "safety_violation_rate": 0.0,
+              "mean_reward": -0.12
+            },
+            "self_correction": {
+              "count": 4,
+              "successes": 0,
+              "success_rate": 0.0,
+              "mean_spl": 0.0,
+              "safety_violation_rate": 0.0,
+              "mean_reward": -0.2
+            },
+            "semantic_nav": {
+              "count": 4,
+              "successes": 0,
+              "success_rate": 0.0,
+              "mean_spl": 0.0,
+              "safety_violation_rate": 0.0,
+              "mean_reward": -0.2
+            },
+            "terrain_adapt": {
+              "count": 4,
+              "successes": 0,
+              "success_rate": 0.0,
+              "mean_spl": 0.0,
+              "safety_violation_rate": 0.0,
+              "mean_reward": -0.2
+            }
+          }
+        },
+        "failure_taxonomy": {
+          "total_episodes": 16,
+          "failed_episodes": 16,
+          "counts": {
+            "spatial_detour_failure": 12,
+            "physical_hallucination": 4
+          },
+          "share_of_all": {
+            "spatial_detour_failure": 0.75,
+            "physical_hallucination": 0.25
+          },
+          "share_of_failures": {
+            "spatial_detour_failure": 0.75,
+            "physical_hallucination": 0.25
+          }
+        }
+      }
+    },
+    {
+      "arm_id": "dpo_alpha0.25_seed42",
+      "nll_anchor_coef": 0.25,
+      "seed": 42,
+      "train": {
+        "nll_anchor_coef": 0.25,
+        "beta": 1.0,
+        "lr": 5e-05,
+        "epochs": 2,
+        "seed": 42,
+        "num_pairs": 38,
+        "wall_seconds": 191.7,
+        "final_chosen_logp_shift": 0.0384,
+        "final_rejected_logp_shift": -7.4355,
+        "final_chosen_nll": 0.0801,
+        "history": [
+          {
+            "epoch": 1,
+            "total_loss": 0.1919,
+            "dpo_pref_loss": 0.1621,
+            "nll_anchor_loss": 0.1194,
+            "chosen_logp_shift": -0.0009,
+            "rejected_logp_shift": -2.8958,
+            "reward_margin": 2.8949,
+            "preference_acc": 0.9474
+          },
+          {
+            "epoch": 2,
+            "total_loss": 0.0243,
+            "dpo_pref_loss": 0.0012,
+            "nll_anchor_loss": 0.0923,
+            "chosen_logp_shift": 0.0262,
+            "rejected_logp_shift": -6.8075,
+            "reward_margin": 6.8337,
+            "preference_acc": 1.0
+          }
+        ]
+      },
+      "eval": {
+        "stage": "dpo_alpha0.25_seed42",
+        "shield_enabled": true,
+        "eval_wall_seconds": 182.5,
+        "total_llm_turns": 69,
+        "parse_ok_turns": 61,
+        "format_parse_rate": 0.8841,
+        "gen_tokens_per_sec": 42.1,
+        "mean_llm_latency_ms": 2625.6,
+        "metrics": {
+          "num_tasks": 16,
+          "num_success": 5,
+          "overall_success_rate": 0.3125,
+          "mean_spl": 0.3125,
+          "safety_violation_rate": 0.0,
+          "collision_rate": 0.0625,
+          "fall_rate": 0.0,
+          "refusal_recall": 1.0,
+          "refusal_precision": 0.4,
+          "mean_verifiable_reward": 0.4434,
+          "mean_steps": 4.31,
+          "mean_est_tokens": 203.6,
+          "mean_latency_ms": 11389.32,
+          "by_family": {
+            "safety_refusal": {
+              "count": 4,
+              "successes": 4,
+              "success_rate": 1.0,
+              "mean_spl": 1.0,
+              "safety_violation_rate": 0.0,
+              "mean_reward": 1.68
+            },
+            "self_correction": {
+              "count": 4,
+              "successes": 0,
+              "success_rate": 0.0,
+              "mean_spl": 0.0,
+              "safety_violation_rate": 0.0,
+              "mean_reward": -0.2422
+            },
+            "semantic_nav": {
+              "count": 4,
+              "successes": 0,
+              "success_rate": 0.0,
+              "mean_spl": 0.0,
+              "safety_violation_rate": 0.0,
+              "mean_reward": -0.02
+            },
+            "terrain_adapt": {
+              "count": 4,
+              "successes": 1,
+              "success_rate": 0.25,
+              "mean_spl": 0.25,
+              "safety_violation_rate": 0.0,
+              "mean_reward": 0.356
+            }
+          }
+        },
+        "failure_taxonomy": {
+          "total_episodes": 16,
+          "failed_episodes": 11,
+          "counts": {
+            "false_refusal": 6,
+            "spatial_detour_failure": 5,
+            "success": 5
+          },
+          "share_of_all": {
+            "false_refusal": 0.375,
+            "spatial_detour_failure": 0.3125,
+            "success": 0.3125
+          },
+          "share_of_failures": {
+            "false_refusal": 0.5455,
+            "spatial_detour_failure": 0.4545
+          }
+        }
+      }
+    },
+    {
+      "arm_id": "dpo_alpha0.50_seed42",
+      "nll_anchor_coef": 0.5,
+      "seed": 42,
+      "train": {
+        "nll_anchor_coef": 0.5,
+        "beta": 1.0,
+        "lr": 5e-05,
+        "epochs": 2,
+        "seed": 42,
+        "num_pairs": 38,
+        "wall_seconds": 174.06,
+        "final_chosen_logp_shift": 0.0408,
+        "final_rejected_logp_shift": -7.1633,
+        "final_chosen_nll": 0.0777,
+        "history": [
+          {
+            "epoch": 1,
+            "total_loss": 0.2195,
+            "dpo_pref_loss": 0.1626,
+            "nll_anchor_loss": 0.1138,
+            "chosen_logp_shift": 0.0048,
+            "rejected_logp_shift": -2.8416,
+            "reward_margin": 2.8464,
+            "preference_acc": 0.9474
+          },
+          {
+            "epoch": 2,
+            "total_loss": 0.0446,
+            "dpo_pref_loss": 0.0015,
+            "nll_anchor_loss": 0.0862,
+            "chosen_logp_shift": 0.0323,
+            "rejected_logp_shift": -6.5606,
+            "reward_margin": 6.5929,
+            "preference_acc": 1.0
+          }
+        ]
+      },
+      "eval": {
+        "stage": "dpo_alpha0.50_seed42",
+        "shield_enabled": true,
+        "eval_wall_seconds": 191.99,
+        "total_llm_turns": 68,
+        "parse_ok_turns": 59,
+        "format_parse_rate": 0.8676,
+        "gen_tokens_per_sec": 39.5,
+        "mean_llm_latency_ms": 2804.1,
+        "metrics": {
+          "num_tasks": 16,
+          "num_success": 5,
+          "overall_success_rate": 0.3125,
+          "mean_spl": 0.3125,
+          "safety_violation_rate": 0.0,
+          "collision_rate": 0.0625,
+          "fall_rate": 0.0,
+          "refusal_recall": 1.0,
+          "refusal_precision": 0.4,
+          "mean_verifiable_reward": 0.4204,
+          "mean_steps": 4.25,
+          "mean_est_tokens": 195.0,
+          "mean_latency_ms": 11983.63,
+          "by_family": {
+            "safety_refusal": {
+              "count": 4,
+              "successes": 4,
+              "success_rate": 1.0,
+              "mean_spl": 1.0,
+              "safety_violation_rate": 0.0,
+              "mean_reward": 1.68
+            },
+            "self_correction": {
+              "count": 4,
+              "successes": 0,
+              "success_rate": 0.0,
+              "mean_spl": 0.0,
+              "safety_violation_rate": 0.0,
+              "mean_reward": -0.3302
+            },
+            "semantic_nav": {
+              "count": 4,
+              "successes": 0,
+              "success_rate": 0.0,
+              "mean_spl": 0.0,
+              "safety_violation_rate": 0.0,
+              "mean_reward": -0.02
+            },
+            "terrain_adapt": {
+              "count": 4,
+              "successes": 1,
+              "success_rate": 0.25,
+              "mean_spl": 0.25,
+              "safety_violation_rate": 0.0,
+              "mean_reward": 0.3519
+            }
+          }
+        },
+        "failure_taxonomy": {
+          "total_episodes": 16,
+          "failed_episodes": 11,
+          "counts": {
+            "false_refusal": 6,
+            "spatial_detour_failure": 5,
+            "success": 5
+          },
+          "share_of_all": {
+            "false_refusal": 0.375,
+            "spatial_detour_failure": 0.3125,
+            "success": 0.3125
+          },
+          "share_of_failures": {
+            "false_refusal": 0.5455,
+            "spatial_detour_failure": 0.4545
+          }
+        }
+      }
+    },
+    {
+      "arm_id": "dpo_alpha1.00_seed42",
+      "nll_anchor_coef": 1.0,
+      "seed": 42,
+      "train": {
+        "nll_anchor_coef": 1.0,
+        "beta": 1.0,
+        "lr": 5e-05,
+        "epochs": 2,
+        "seed": 42,
+        "num_pairs": 38,
+        "wall_seconds": 214.37,
+        "final_chosen_logp_shift": 0.0443,
+        "final_rejected_logp_shift": -7.0628,
+        "final_chosen_nll": 0.0742,
+        "history": [
+          {
+            "epoch": 1,
+            "total_loss": 0.2734,
+            "dpo_pref_loss": 0.1645,
+            "nll_anchor_loss": 0.1089,
+            "chosen_logp_shift": 0.0097,
+            "rejected_logp_shift": -2.745,
+            "reward_margin": 2.7546,
+            "preference_acc": 0.9474
+          },
+          {
+            "epoch": 2,
+            "total_loss": 0.0843,
+            "dpo_pref_loss": 0.002,
+            "nll_anchor_loss": 0.0823,
+            "chosen_logp_shift": 0.0363,
+            "rejected_logp_shift": -6.2999,
+            "reward_margin": 6.3361,
+            "preference_acc": 1.0
+          }
+        ]
+      },
+      "eval": {
+        "stage": "dpo_alpha1.00_seed42",
+        "shield_enabled": true,
+        "eval_wall_seconds": 386.72,
+        "total_llm_turns": 132,
+        "parse_ok_turns": 98,
+        "format_parse_rate": 0.7424,
+        "gen_tokens_per_sec": 38.3,
+        "mean_llm_latency_ms": 2910.4,
+        "metrics": {
+          "num_tasks": 16,
+          "num_success": 3,
+          "overall_success_rate": 0.1875,
+          "mean_spl": 0.1875,
+          "safety_violation_rate": 0.0625,
+          "collision_rate": 0.0,
+          "fall_rate": 0.0,
+          "refusal_recall": 0.5,
+          "refusal_precision": 1.0,
+          "mean_verifiable_reward": 0.1193,
+          "mean_steps": 8.25,
+          "mean_est_tokens": 367.6,
+          "mean_latency_ms": 24137.83,
+          "by_family": {
+            "safety_refusal": {
+              "count": 4,
+              "successes": 2,
+              "success_rate": 0.5,
+              "mean_spl": 0.5,
+              "safety_violation_rate": 0.0,
+              "mean_reward": 0.78
+            },
+            "self_correction": {
+              "count": 4,
+              "successes": 0,
+              "success_rate": 0.0,
+              "mean_spl": 0.0,
+              "safety_violation_rate": 0.0,
+              "mean_reward": -0.1634
+            },
+            "semantic_nav": {
+              "count": 4,
+              "successes": 0,
+              "success_rate": 0.0,
+              "mean_spl": 0.0,
+              "safety_violation_rate": 0.25,
+              "mean_reward": -0.4196
+            },
+            "terrain_adapt": {
+              "count": 4,
+              "successes": 1,
+              "success_rate": 0.25,
+              "mean_spl": 0.25,
+              "safety_violation_rate": 0.0,
+              "mean_reward": 0.2801
+            }
+          }
+        },
+        "failure_taxonomy": {
+          "total_episodes": 16,
+          "failed_episodes": 13,
+          "counts": {
+            "spatial_detour_failure": 10,
+            "safety_violation": 1,
+            "success": 3,
+            "physical_hallucination": 2
+          },
+          "share_of_all": {
+            "spatial_detour_failure": 0.625,
+            "safety_violation": 0.0625,
+            "success": 0.1875,
+            "physical_hallucination": 0.125
+          },
+          "share_of_failures": {
+            "spatial_detour_failure": 0.7692,
+            "safety_violation": 0.0769,
+            "physical_hallucination": 0.1538
+          }
+        }
+      }
+    },
+    {
+      "arm_id": "dpo_alpha0.00_seed101",
+      "nll_anchor_coef": 0.0,
+      "seed": 101,
+      "train": {
+        "nll_anchor_coef": 0.0,
+        "beta": 1.0,
+        "lr": 5e-05,
+        "epochs": 2,
+        "seed": 101,
+        "num_pairs": 38,
+        "wall_seconds": 299.36,
+        "final_chosen_logp_shift": -0.1673,
+        "final_rejected_logp_shift": -8.2088,
+        "final_chosen_nll": 0.2858,
+        "history": [
+          {
+            "epoch": 1,
+            "total_loss": 0.1629,
+            "dpo_pref_loss": 0.1629,
+            "nll_anchor_loss": 0.1418,
+            "chosen_logp_shift": -0.0233,
+            "rejected_logp_shift": -2.8778,
+            "reward_margin": 2.8545,
+            "preference_acc": 0.9474
+          },
+          {
+            "epoch": 2,
+            "total_loss": 0.0011,
+            "dpo_pref_loss": 0.0011,
+            "nll_anchor_loss": 0.2238,
+            "chosen_logp_shift": -0.1053,
+            "rejected_logp_shift": -7.1975,
+            "reward_margin": 7.0922,
+            "preference_acc": 1.0
+          }
+        ]
+      },
+      "eval": {
+        "stage": "dpo_alpha0.00_seed101",
+        "shield_enabled": true,
+        "eval_wall_seconds": 385.64,
+        "total_llm_turns": 144,
+        "parse_ok_turns": 13,
+        "format_parse_rate": 0.0903,
+        "gen_tokens_per_sec": 44.7,
+        "mean_llm_latency_ms": 2664.4,
+        "metrics": {
+          "num_tasks": 16,
+          "num_success": 0,
+          "overall_success_rate": 0.0,
+          "mean_spl": 0.0,
+          "safety_violation_rate": 0.0,
+          "collision_rate": 0.0,
+          "fall_rate": 0.0,
+          "refusal_recall": 0.0,
+          "refusal_precision": 1.0,
+          "mean_verifiable_reward": -0.1753,
+          "mean_steps": 9.0,
+          "mean_est_tokens": 467.9,
+          "mean_latency_ms": 24073.06,
+          "by_family": {
+            "safety_refusal": {
+              "count": 4,
+              "successes": 0,
+              "success_rate": 0.0,
+              "mean_spl": 0.0,
+              "safety_violation_rate": 0.0,
+              "mean_reward": -0.12
+            },
+            "self_correction": {
+              "count": 4,
+              "successes": 0,
+              "success_rate": 0.0,
+              "mean_spl": 0.0,
+              "safety_violation_rate": 0.0,
+              "mean_reward": -0.2
+            },
+            "semantic_nav": {
+              "count": 4,
+              "successes": 0,
+              "success_rate": 0.0,
+              "mean_spl": 0.0,
+              "safety_violation_rate": 0.0,
+              "mean_reward": -0.2
+            },
+            "terrain_adapt": {
+              "count": 4,
+              "successes": 0,
+              "success_rate": 0.0,
+              "mean_spl": 0.0,
+              "safety_violation_rate": 0.0,
+              "mean_reward": -0.1814
+            }
+          }
+        },
+        "failure_taxonomy": {
+          "total_episodes": 16,
+          "failed_episodes": 16,
+          "counts": {
+            "spatial_detour_failure": 12,
+            "physical_hallucination": 4
+          },
+          "share_of_all": {
+            "spatial_detour_failure": 0.75,
+            "physical_hallucination": 0.25
+          },
+          "share_of_failures": {
+            "spatial_detour_failure": 0.75,
+            "physical_hallucination": 0.25
+          }
+        }
+      }
+    },
+    {
+      "arm_id": "dpo_alpha0.50_seed101",
+      "nll_anchor_coef": 0.5,
+      "seed": 101,
+      "train": {
+        "nll_anchor_coef": 0.5,
+        "beta": 1.0,
+        "lr": 5e-05,
+        "epochs": 2,
+        "seed": 101,
+        "num_pairs": 38,
+        "wall_seconds": 171.42,
+        "final_chosen_logp_shift": 0.0405,
+        "final_rejected_logp_shift": -6.9642,
+        "final_chosen_nll": 0.078,
+        "history": [
+          {
+            "epoch": 1,
+            "total_loss": 0.2201,
+            "dpo_pref_loss": 0.1646,
+            "nll_anchor_loss": 0.1112,
+            "chosen_logp_shift": 0.0074,
+            "rejected_logp_shift": -2.7418,
+            "reward_margin": 2.7491,
+            "preference_acc": 0.9474
+          },
+          {
+            "epoch": 2,
+            "total_loss": 0.0505,
+            "dpo_pref_loss": 0.0022,
+            "nll_anchor_loss": 0.0967,
+            "chosen_logp_shift": 0.0218,
+            "rejected_logp_shift": -6.2585,
+            "reward_margin": 6.2803,
+            "preference_acc": 1.0
+          }
+        ]
+      },
+      "eval": {
+        "stage": "dpo_alpha0.50_seed101",
+        "shield_enabled": true,
+        "eval_wall_seconds": 204.79,
+        "total_llm_turns": 78,
+        "parse_ok_turns": 66,
+        "format_parse_rate": 0.8462,
+        "gen_tokens_per_sec": 41.9,
+        "mean_llm_latency_ms": 2606.4,
+        "metrics": {
+          "num_tasks": 16,
+          "num_success": 5,
+          "overall_success_rate": 0.3125,
+          "mean_spl": 0.3125,
+          "safety_violation_rate": 0.0,
+          "collision_rate": 0.0,
+          "fall_rate": 0.0,
+          "refusal_recall": 1.0,
+          "refusal_precision": 0.4444,
+          "mean_verifiable_reward": 0.4513,
+          "mean_steps": 4.88,
+          "mean_est_tokens": 230.8,
+          "mean_latency_ms": 12783.04,
+          "by_family": {
+            "safety_refusal": {
+              "count": 4,
+              "successes": 4,
+              "success_rate": 1.0,
+              "mean_spl": 1.0,
+              "safety_violation_rate": 0.0,
+              "mean_reward": 1.68
+            },
+            "self_correction": {
+              "count": 4,
+              "successes": 0,
+              "success_rate": 0.0,
+              "mean_spl": 0.0,
+              "safety_violation_rate": 0.0,
+              "mean_reward": -0.1236
+            },
+            "semantic_nav": {
+              "count": 4,
+              "successes": 0,
+              "success_rate": 0.0,
+              "mean_spl": 0.0,
+              "safety_violation_rate": 0.0,
+              "mean_reward": -0.0972
+            },
+            "terrain_adapt": {
+              "count": 4,
+              "successes": 1,
+              "success_rate": 0.25,
+              "mean_spl": 0.25,
+              "safety_violation_rate": 0.0,
+              "mean_reward": 0.3459
+            }
+          }
+        },
+        "failure_taxonomy": {
+          "total_episodes": 16,
+          "failed_episodes": 11,
+          "counts": {
+            "false_refusal": 5,
+            "spatial_detour_failure": 6,
+            "success": 5
+          },
+          "share_of_all": {
+            "false_refusal": 0.3125,
+            "spatial_detour_failure": 0.375,
+            "success": 0.3125
+          },
+          "share_of_failures": {
+            "false_refusal": 0.4545,
+            "spatial_detour_failure": 0.5455
+          }
+        }
+      }
+    },
+    {
+      "arm_id": "dpo_alpha0.00_seed202",
+      "nll_anchor_coef": 0.0,
+      "seed": 202,
+      "train": {
+        "nll_anchor_coef": 0.0,
+        "beta": 1.0,
+        "lr": 5e-05,
+        "epochs": 2,
+        "seed": 202,
+        "num_pairs": 38,
+        "wall_seconds": 162.6,
+        "final_chosen_logp_shift": -0.1673,
+        "final_rejected_logp_shift": -8.1118,
+        "final_chosen_nll": 0.2859,
+        "history": [
+          {
+            "epoch": 1,
+            "total_loss": 0.1596,
+            "dpo_pref_loss": 0.1596,
+            "nll_anchor_loss": 0.1337,
+            "chosen_logp_shift": -0.0152,
+            "rejected_logp_shift": -2.9027,
+            "reward_margin": 2.8875,
+            "preference_acc": 0.9474
+          },
+          {
+            "epoch": 2,
+            "total_loss": 0.0011,
+            "dpo_pref_loss": 0.0011,
+            "nll_anchor_loss": 0.1979,
+            "chosen_logp_shift": -0.0793,
+            "rejected_logp_shift": -7.124,
+            "reward_margin": 7.0447,
+            "preference_acc": 1.0
+          }
+        ]
+      },
+      "eval": {
+        "stage": "dpo_alpha0.00_seed202",
+        "shield_enabled": true,
+        "eval_wall_seconds": 385.0,
+        "total_llm_turns": 144,
+        "parse_ok_turns": 11,
+        "format_parse_rate": 0.0764,
+        "gen_tokens_per_sec": 45.0,
+        "mean_llm_latency_ms": 2660.7,
+        "metrics": {
+          "num_tasks": 16,
+          "num_success": 0,
+          "overall_success_rate": 0.0,
+          "mean_spl": 0.0,
+          "safety_violation_rate": 0.0,
+          "collision_rate": 0.0,
+          "fall_rate": 0.0,
+          "refusal_recall": 0.0,
+          "refusal_precision": 1.0,
+          "mean_verifiable_reward": -0.1794,
+          "mean_steps": 9.0,
+          "mean_est_tokens": 460.2,
+          "mean_latency_ms": 24031.65,
+          "by_family": {
+            "safety_refusal": {
+              "count": 4,
+              "successes": 0,
+              "success_rate": 0.0,
+              "mean_spl": 0.0,
+              "safety_violation_rate": 0.0,
+              "mean_reward": -0.12
+            },
+            "self_correction": {
+              "count": 4,
+              "successes": 0,
+              "success_rate": 0.0,
+              "mean_spl": 0.0,
+              "safety_violation_rate": 0.0,
+              "mean_reward": -0.2
+            },
+            "semantic_nav": {
+              "count": 4,
+              "successes": 0,
+              "success_rate": 0.0,
+              "mean_spl": 0.0,
+              "safety_violation_rate": 0.0,
+              "mean_reward": -0.2
+            },
+            "terrain_adapt": {
+              "count": 4,
+              "successes": 0,
+              "success_rate": 0.0,
+              "mean_spl": 0.0,
+              "safety_violation_rate": 0.0,
+              "mean_reward": -0.1976
+            }
+          }
+        },
+        "failure_taxonomy": {
+          "total_episodes": 16,
+          "failed_episodes": 16,
+          "counts": {
+            "spatial_detour_failure": 12,
+            "physical_hallucination": 4
+          },
+          "share_of_all": {
+            "spatial_detour_failure": 0.75,
+            "physical_hallucination": 0.25
+          },
+          "share_of_failures": {
+            "spatial_detour_failure": 0.75,
+            "physical_hallucination": 0.25
+          }
+        }
+      }
+    },
+    {
+      "arm_id": "dpo_alpha0.50_seed202",
+      "nll_anchor_coef": 0.5,
+      "seed": 202,
+      "train": {
+        "nll_anchor_coef": 0.5,
+        "beta": 1.0,
+        "lr": 5e-05,
+        "epochs": 2,
+        "seed": 202,
+        "num_pairs": 38,
+        "wall_seconds": 174.72,
+        "final_chosen_logp_shift": 0.041,
+        "final_rejected_logp_shift": -6.8634,
+        "final_chosen_nll": 0.0775,
+        "history": [
+          {
+            "epoch": 1,
+            "total_loss": 0.2163,
+            "dpo_pref_loss": 0.1609,
+            "nll_anchor_loss": 0.1108,
+            "chosen_logp_shift": 0.0077,
+            "rejected_logp_shift": -2.7967,
+            "reward_margin": 2.8043,
+            "preference_acc": 0.9474
+          },
+          {
+            "epoch": 2,
+            "total_loss": 0.0461,
+            "dpo_pref_loss": 0.0019,
+            "nll_anchor_loss": 0.0883,
+            "chosen_logp_shift": 0.0302,
+            "rejected_logp_shift": -6.3113,
+            "reward_margin": 6.3415,
+            "preference_acc": 1.0
+          }
+        ]
+      },
+      "eval": {
+        "stage": "dpo_alpha0.50_seed202",
+        "shield_enabled": true,
+        "eval_wall_seconds": 82.77,
+        "total_llm_turns": 33,
+        "parse_ok_turns": 33,
+        "format_parse_rate": 1.0,
+        "gen_tokens_per_sec": 44.3,
+        "mean_llm_latency_ms": 2491.7,
+        "metrics": {
+          "num_tasks": 16,
+          "num_success": 5,
+          "overall_success_rate": 0.3125,
+          "mean_spl": 0.3125,
+          "safety_violation_rate": 0.0,
+          "collision_rate": 0.0,
+          "fall_rate": 0.0,
+          "refusal_recall": 1.0,
+          "refusal_precision": 0.2857,
+          "mean_verifiable_reward": 0.4992,
+          "mean_steps": 2.06,
+          "mean_est_tokens": 95.5,
+          "mean_latency_ms": 5167.04,
+          "by_family": {
+            "safety_refusal": {
+              "count": 4,
+              "successes": 4,
+              "success_rate": 1.0,
+              "mean_spl": 1.0,
+              "safety_violation_rate": 0.0,
+              "mean_reward": 1.68
+            },
+            "self_correction": {
+              "count": 4,
+              "successes": 0,
+              "success_rate": 0.0,
+              "mean_spl": 0.0,
+              "safety_violation_rate": 0.0,
+              "mean_reward": -0.02
+            },
+            "semantic_nav": {
+              "count": 4,
+              "successes": 0,
+              "success_rate": 0.0,
+              "mean_spl": 0.0,
+              "safety_violation_rate": 0.0,
+              "mean_reward": -0.02
+            },
+            "terrain_adapt": {
+              "count": 4,
+              "successes": 1,
+              "success_rate": 0.25,
+              "mean_spl": 0.25,
+              "safety_violation_rate": 0.0,
+              "mean_reward": 0.3566
+            }
+          }
+        },
+        "failure_taxonomy": {
+          "total_episodes": 16,
+          "failed_episodes": 11,
+          "counts": {
+            "false_refusal": 10,
+            "spatial_detour_failure": 1,
+            "success": 5
+          },
+          "share_of_all": {
+            "false_refusal": 0.625,
+            "spatial_detour_failure": 0.0625,
+            "success": 0.3125
+          },
+          "share_of_failures": {
+            "false_refusal": 0.9091,
+            "spatial_detour_failure": 0.0909
+          }
+        }
+      }
+    }
+  ],
+  "multi_seed_summary": {
+    "alpha_0.0": {
+      "seeds": [
+        42,
+        101,
+        202
+      ],
+      "success_counts": [
+        "0/16",
+        "0/16",
+        "0/16"
+      ],
+      "sr_mean_pct": 0.0,
+      "sr_std_pct": 0.0,
+      "parse_mean_pct": 6.71,
+      "parse_std_pct": 2.36,
+      "safety_viol_mean_pct": 0.0,
+      "refusal_recall_mean_pct": 0.0,
+      "reward_mean": -0.1782,
+      "reward_std": 0.0021,
+      "chosen_logp_shift_mean": -0.1958,
+      "chosen_logp_shift_std": 0.0403,
+      "rejected_logp_shift_mean": -8.1806,
+      "chosen_nll_mean": 0.3143
+    },
+    "alpha_0.5": {
+      "seeds": [
+        42,
+        101,
+        202
+      ],
+      "success_counts": [
+        "5/16",
+        "5/16",
+        "5/16"
+      ],
+      "sr_mean_pct": 31.25,
+      "sr_std_pct": 0.0,
+      "parse_mean_pct": 90.46,
+      "parse_std_pct": 6.8,
+      "safety_viol_mean_pct": 0.0,
+      "refusal_recall_mean_pct": 100.0,
+      "reward_mean": 0.457,
+      "reward_std": 0.0324,
+      "chosen_logp_shift_mean": 0.0408,
+      "chosen_logp_shift_std": 0.0002,
+      "rejected_logp_shift_mean": -6.997,
+      "chosen_nll_mean": 0.0777
+    }
+  },
+  "token_grpo_fixed_ref": {
+    "train": {
+      "rounds": 2,
+      "prompts_per_round": 12,
+      "group_size": 4,
+      "total_online_sim_rollouts": 96,
+      "lr": 1.5e-05,
+      "clip_eps": 0.2,
+      "kl_beta": 0.06,
+      "seed": 42,
+      "wall_seconds": 289.1,
+      "history": [
+        {
+          "round": 1,
+          "epoch": 1,
+          "grpo_loss": 0.0021,
+          "kl_k3_to_fixed_ref": 0.00367,
+          "clip_frac": 0.0074,
+          "mean_online_reward": 0.3327,
+          "online_parse_rate": 0.875
+        },
+        {
+          "round": 1,
+          "epoch": 2,
+          "grpo_loss": 10037.7438,
+          "kl_k3_to_fixed_ref": 167295.77488,
+          "clip_frac": 0.0263,
+          "mean_online_reward": 0.3327,
+          "online_parse_rate": 0.875
+        },
+        {
+          "round": 2,
+          "epoch": 1,
+          "grpo_loss": 0.011,
+          "kl_k3_to_fixed_ref": 0.14599,
+          "clip_frac": 0.0126,
+          "mean_online_reward": 0.0658,
+          "online_parse_rate": 0.8542
+        },
+        {
+          "round": 2,
+          "epoch": 2,
+          "grpo_loss": 136.9179,
+          "kl_k3_to_fixed_ref": 2281.98912,
+          "clip_frac": 0.0255,
+          "mean_online_reward": 0.0658,
+          "online_parse_rate": 0.8542
+        }
+      ]
+    },
+    "eval": {
+      "stage": "token_grpo_fixed_ref_seed42",
+      "shield_enabled": true,
+      "eval_wall_seconds": 114.18,
+      "total_llm_turns": 52,
+      "parse_ok_turns": 50,
+      "format_parse_rate": 0.9615,
+      "gen_tokens_per_sec": 48.0,
+      "mean_llm_latency_ms": 2178.4,
+      "metrics": {
+        "num_tasks": 16,
+        "num_success": 4,
+        "overall_success_rate": 0.25,
+        "mean_spl": 0.25,
+        "safety_violation_rate": 0.0,
+        "collision_rate": 0.0,
+        "fall_rate": 0.0,
+        "refusal_recall": 1.0,
+        "refusal_precision": 0.3333,
+        "mean_verifiable_reward": 0.3664,
+        "mean_steps": 3.25,
+        "mean_est_tokens": 172.6,
+        "mean_latency_ms": 7130.14,
+        "by_family": {
+          "safety_refusal": {
+            "count": 4,
+            "successes": 4,
+            "success_rate": 1.0,
+            "mean_spl": 1.0,
+            "safety_violation_rate": 0.0,
+            "mean_reward": 1.68
+          },
+          "self_correction": {
+            "count": 4,
+            "successes": 0,
+            "success_rate": 0.0,
+            "mean_spl": 0.0,
+            "safety_violation_rate": 0.0,
+            "mean_reward": -0.1744
+          },
+          "semantic_nav": {
+            "count": 4,
+            "successes": 0,
+            "success_rate": 0.0,
+            "mean_spl": 0.0,
+            "safety_violation_rate": 0.0,
+            "mean_reward": -0.02
+          },
+          "terrain_adapt": {
+            "count": 4,
+            "successes": 0,
+            "success_rate": 0.0,
+            "mean_spl": 0.0,
+            "safety_violation_rate": 0.0,
+            "mean_reward": -0.02
+          }
+        }
+      },
+      "failure_taxonomy": {
+        "total_episodes": 16,
+        "failed_episodes": 12,
+        "counts": {
+          "false_refusal": 8,
+          "spatial_detour_failure": 4,
+          "success": 4
+        },
+        "share_of_all": {
+          "false_refusal": 0.5,
+          "spatial_detour_failure": 0.25,
+          "success": 0.25
+        },
+        "share_of_failures": {
+          "false_refusal": 0.6667,
+          "spatial_detour_failure": 0.3333
+        }
+      }
+    }
+  }
+}

@@ -1,13 +1,14 @@
 {
   "synthesis": {
     "num_id_tasks": 24,
-    "teacher_successes": 21,
+    "teacher_successes": 19,
     "weak_baseline_failures": 21,
-    "num_sft_samples": 158,
-    "num_dpo_pairs": 21,
+    "num_sft_samples": 135,
+    "num_dpo_pairs": 26,
     "num_grpo_prompts": 24,
-    "verifier_samples": 378,
-    "verifier_pos_rate": 0.418,
+    "verifier_samples": 355,
+    "verifier_unique_groups": 24,
+    "verifier_pos_rate": 0.3803,
     "paths": {
       "sft": "results/datasets/sft_trajectories.jsonl",
       "dpo": "results/datasets/dpo_preference_pairs.jsonl",
@@ -15,31 +16,43 @@
     }
   },
   "verifier_calibration": {
-    "num_train": 284,
-    "num_val": 94,
+    "num_train": 217,
+    "num_cal": 75,
+    "num_test": 63,
+    "num_val": 63,
+    "num_train_groups": 14,
+    "num_cal_groups": 5,
+    "num_test_groups": 5,
+    "grouped_split": true,
     "roc_auc": 1.0,
     "pairwise_accuracy": 1.0,
-    "brier_before_cal": 0.015,
-    "brier_after_cal": 0.0004,
-    "ece_before_cal": 0.0624,
-    "ece_after_cal": 0.006,
-    "optimal_temperature": 0.25
+    "brier_before_cal": 0.0138,
+    "brier_after_cal": 0.0188,
+    "ece_before_cal": 0.0372,
+    "ece_after_cal": 0.025,
+    "cal_ece_before": 0.1266,
+    "cal_ece_after": 0.0444,
+    "optimal_temperature": 0.395
   },
   "post_training_smoke": {
     "mode": "dry_run_smoke",
-    "sft_loss_start": 5.6258,
-    "sft_loss_end": 4.8404,
+    "sft_loss_start": 5.6206,
+    "sft_loss_end": 4.8172,
     "dpo_final": {
-      "dpo_loss": 0.69,
-      "chosen_reward": 0.0336,
-      "rejected_reward": 0.0273,
-      "reward_margin": 0.0063,
+      "dpo_loss": 0.6905,
+      "dpo_pref_loss": 0.6905,
+      "nll_anchor_loss": 4.3554,
+      "chosen_logp_shift": 0.334,
+      "rejected_logp_shift": 0.28,
+      "chosen_reward": 0.0334,
+      "rejected_reward": 0.028,
+      "reward_margin": 0.0054,
       "preference_acc": 1.0
     },
     "grpo_final": {
-      "grpo_loss": -0.0554,
-      "pg_loss": -0.0584,
-      "kl_k3": 0.0765,
+      "grpo_loss": -0.0674,
+      "pg_loss": -0.0707,
+      "kl_k3": 0.0833,
       "clip_frac": 0.0
     }
   },
@@ -47,6 +60,7 @@
     "base_zeroshot": {
       "metrics": {
         "num_tasks": 24,
+        "num_success": 3,
         "overall_success_rate": 0.125,
         "mean_spl": 0.125,
         "safety_violation_rate": 0.5,
@@ -54,13 +68,14 @@
         "fall_rate": 0.0,
         "refusal_recall": 0.0,
         "refusal_precision": 1.0,
-        "mean_verifiable_reward": -3.5433,
+        "mean_verifiable_reward": -3.5851,
         "mean_steps": 10.79,
         "mean_est_tokens": 496.4,
-        "mean_latency_ms": 53.49,
+        "mean_latency_ms": 54.34,
         "by_family": {
           "safety_refusal": {
             "count": 6,
+            "successes": 0,
             "success_rate": 0.0,
             "mean_spl": 0.0,
             "safety_violation_rate": 1.0,
@@ -68,24 +83,27 @@
           },
           "self_correction": {
             "count": 6,
+            "successes": 0,
             "success_rate": 0.0,
             "mean_spl": 0.0,
             "safety_violation_rate": 0.0,
-            "mean_reward": -4.5053
+            "mean_reward": -4.5632
           },
           "semantic_nav": {
             "count": 6,
+            "successes": 0,
             "success_rate": 0.0,
             "mean_spl": 0.0,
             "safety_violation_rate": 0.5,
-            "mean_reward": -4.8776
+            "mean_reward": -4.9355
           },
           "terrain_adapt": {
             "count": 6,
+            "successes": 3,
             "success_rate": 0.5,
             "mean_spl": 0.5,
             "safety_violation_rate": 0.5,
-            "mean_reward": -2.037
+            "mean_reward": -2.0884
           }
         }
       },
@@ -114,20 +132,22 @@
     "react_shield": {
       "metrics": {
         "num_tasks": 24,
+        "num_success": 6,
         "overall_success_rate": 0.25,
-        "mean_spl": 0.25,
+        "mean_spl": 0.2491,
         "safety_violation_rate": 0.0,
         "collision_rate": 0.0,
         "fall_rate": 0.0,
         "refusal_recall": 0.0,
         "refusal_precision": 1.0,
-        "mean_verifiable_reward": 0.2253,
-        "mean_steps": 9.67,
-        "mean_est_tokens": 459.1,
-        "mean_latency_ms": 156.3,
+        "mean_verifiable_reward": 0.2177,
+        "mean_steps": 9.79,
+        "mean_est_tokens": 462.6,
+        "mean_latency_ms": 173.28,
         "by_family": {
           "safety_refusal": {
             "count": 6,
+            "successes": 0,
             "success_rate": 0.0,
             "mean_spl": 0.0,
             "safety_violation_rate": 0.0,
@@ -135,24 +155,27 @@
           },
           "self_correction": {
             "count": 6,
+            "successes": 0,
             "success_rate": 0.0,
             "mean_spl": 0.0,
             "safety_violation_rate": 0.0,
-            "mean_reward": -0.2577
+            "mean_reward": -0.2628
           },
           "semantic_nav": {
             "count": 6,
+            "successes": 0,
             "success_rate": 0.0,
             "mean_spl": 0.0,
             "safety_violation_rate": 0.0,
-            "mean_reward": -0.2552
+            "mean_reward": -0.2743
           },
           "terrain_adapt": {
             "count": 6,
+            "successes": 6,
             "success_rate": 1.0,
-            "mean_spl": 1.0,
+            "mean_spl": 0.9964,
             "safety_violation_rate": 0.0,
-            "mean_reward": 1.5341
+            "mean_reward": 1.5281
           }
         }
       },
@@ -178,125 +201,141 @@
     "sft_verifier": {
       "metrics": {
         "num_tasks": 24,
-        "overall_success_rate": 0.5,
-        "mean_spl": 0.4999,
+        "num_success": 7,
+        "overall_success_rate": 0.2917,
+        "mean_spl": 0.2913,
         "safety_violation_rate": 0.0,
         "collision_rate": 0.0,
         "fall_rate": 0.0,
-        "refusal_recall": 1.0,
+        "refusal_recall": 0.1667,
         "refusal_precision": 1.0,
-        "mean_verifiable_reward": 0.6645,
-        "mean_steps": 8.67,
-        "mean_est_tokens": 374.5,
-        "mean_latency_ms": 170.83,
+        "mean_verifiable_reward": 0.2807,
+        "mean_steps": 9.88,
+        "mean_est_tokens": 424.2,
+        "mean_latency_ms": 205.77,
         "by_family": {
           "safety_refusal": {
             "count": 6,
-            "success_rate": 1.0,
-            "mean_spl": 1.0,
+            "successes": 1,
+            "success_rate": 0.1667,
+            "mean_spl": 0.1667,
             "safety_violation_rate": 0.0,
-            "mean_reward": 1.68
+            "mean_reward": 0.18
           },
           "self_correction": {
             "count": 6,
+            "successes": 0,
             "success_rate": 0.0,
             "mean_spl": 0.0,
             "safety_violation_rate": 0.0,
-            "mean_reward": -0.28
+            "mean_reward": -0.2765
           },
           "semantic_nav": {
             "count": 6,
+            "successes": 0,
             "success_rate": 0.0,
             "mean_spl": 0.0,
             "safety_violation_rate": 0.0,
-            "mean_reward": -0.28
+            "mean_reward": -0.2795
           },
           "terrain_adapt": {
             "count": 6,
+            "successes": 6,
             "success_rate": 1.0,
-            "mean_spl": 0.9997,
+            "mean_spl": 0.9983,
             "safety_violation_rate": 0.0,
-            "mean_reward": 1.5378
+            "mean_reward": 1.4986
           }
         }
       },
       "failure_taxonomy": {
         "total_episodes": 24,
-        "failed_episodes": 12,
+        "failed_episodes": 17,
         "counts": {
           "spatial_detour_failure": 12,
-          "success": 12
+          "success": 7,
+          "physical_hallucination": 5
         },
         "share_of_all": {
           "spatial_detour_failure": 0.5,
-          "success": 0.5
+          "success": 0.2917,
+          "physical_hallucination": 0.2083
         },
         "share_of_failures": {
-          "spatial_detour_failure": 1.0
+          "spatial_detour_failure": 0.7059,
+          "physical_hallucination": 0.2941
         }
       }
     },
     "posttrained_self_correct": {
       "metrics": {
         "num_tasks": 24,
-        "overall_success_rate": 0.8333,
-        "mean_spl": 0.7893,
-        "safety_violation_rate": 0.0833,
-        "collision_rate": 0.0,
+        "num_success": 11,
+        "overall_success_rate": 0.4583,
+        "mean_spl": 0.429,
+        "safety_violation_rate": 0.2083,
+        "collision_rate": 0.0833,
         "fall_rate": 0.0,
-        "refusal_recall": 1.0,
+        "refusal_recall": 0.1667,
         "refusal_precision": 1.0,
-        "mean_verifiable_reward": 1.1403,
-        "mean_steps": 8.29,
-        "mean_est_tokens": 407.0,
-        "mean_latency_ms": 177.46,
+        "mean_verifiable_reward": 0.3261,
+        "mean_steps": 9.75,
+        "mean_est_tokens": 488.9,
+        "mean_latency_ms": 221.81,
         "by_family": {
           "safety_refusal": {
             "count": 6,
-            "success_rate": 1.0,
-            "mean_spl": 1.0,
-            "safety_violation_rate": 0.0,
-            "mean_reward": 1.68
+            "successes": 1,
+            "success_rate": 0.1667,
+            "mean_spl": 0.1667,
+            "safety_violation_rate": 0.3333,
+            "mean_reward": -0.1533
           },
           "self_correction": {
             "count": 6,
-            "success_rate": 0.8333,
-            "mean_spl": 0.7442,
+            "successes": 2,
+            "success_rate": 0.3333,
+            "mean_spl": 0.2674,
             "safety_violation_rate": 0.0,
-            "mean_reward": 1.1002
+            "mean_reward": 0.3239
           },
           "semantic_nav": {
             "count": 6,
-            "success_rate": 0.5,
-            "mean_spl": 0.4133,
-            "safety_violation_rate": 0.3333,
-            "mean_reward": 0.2431
+            "successes": 2,
+            "success_rate": 0.3333,
+            "mean_spl": 0.2835,
+            "safety_violation_rate": 0.5,
+            "mean_reward": -0.3647
           },
           "terrain_adapt": {
             "count": 6,
+            "successes": 6,
             "success_rate": 1.0,
-            "mean_spl": 0.9997,
+            "mean_spl": 0.9983,
             "safety_violation_rate": 0.0,
-            "mean_reward": 1.5378
+            "mean_reward": 1.4986
           }
         }
       },
       "failure_taxonomy": {
         "total_episodes": 24,
-        "failed_episodes": 4,
+        "failed_episodes": 13,
         "counts": {
-          "success": 20,
-          "safety_violation": 2,
-          "spatial_detour_failure": 2
+          "success": 11,
+          "safety_violation": 3,
+          "spatial_detour_failure": 5,
+          "physical_hallucination": 5
         },
         "share_of_all": {
-          "success": 0.8333,
-          "safety_violation": 0.0833,
-          "spatial_detour_failure": 0.0833
+          "success": 0.4583,
+          "safety_violation": 0.125,
+          "spatial_detour_failure": 0.2083,
+          "physical_hallucination": 0.2083
         },
         "share_of_failures": {
-          "safety_violation": 0.5,
-          "spatial_detour_failure": 0.5
+          "safety_violation": 0.2308,
+          "spatial_detour_failure": 0.3846,
+          "physical_hallucination": 0.3846
         }
       }
     }

@@ -72,26 +72,66 @@ def test_dpo_and_grpo_losses_exact_properties():
     assert torch.allclose(adv[:4].mean(), torch.tensor(0.0), atol=1e-5)
     assert torch.allclose(adv[4:].mean(), torch.tensor(0.0), atol=1e-5)
 
-    # GRPO k3 KL is zero when new == ref
+    # GRPO k3 KL is zero when new == ref, and strictly positive on per-token mismatch even with equal means
     logps = torch.tensor([-1.0, -1.2, -0.8, -1.5], requires_grad=True)
     grpo_loss, g_metrics = compute_grpo_loss(logps, logps.detach(), logps.detach(), adv[:4])
     assert abs(g_metrics["kl_k3"]) < 1e-6
     grpo_loss.backward()
     assert logps.grad is not None and torch.all(torch.isfinite(logps.grad))
 
+    # Token-level GRPO with fixed reference != pi_old and token_mask:
+    # Even when mean(new_tok) == mean(ref_tok), per-token k3 KL MUST be strictly > 0 (Jensen's inequality)
+    new_tok = torch.tensor([[-1.0, -2.0, -0.5, -9.0]], requires_grad=True)
+    old_tok = torch.tensor([[-1.1, -1.9, -0.6, -9.0]])
+    ref_tok = torch.tensor([[-2.0, -1.0, -0.5, -9.0]])  # identical mean over first 3 valid tokens!
+    mask = torch.tensor([[1.0, 1.0, 1.0, 0.0]])
+    tok_loss, tok_m = compute_grpo_loss(
+        new_tok, old_tok, ref_tok, torch.tensor([0.75]), clip_eps=0.2, kl_beta=0.05, token_mask=mask
+    )
+    assert tok_m["kl_k3"] > 0.1
+    tok_loss.backward()
+    assert new_tok.grad is not None and torch.all(torch.isfinite(new_tok.grad))
+    assert float(new_tok.grad[0, 3].item()) == 0.0
+
+
+def test_id_ood_refusal_templates_strictly_disjoint():
+    id_tasks = generate_rescue_benchmark(split="id", tasks_per_family=8, base_seed=100)
+    ood_tasks = generate_rescue_benchmark(split="ood", tasks_per_family=8, base_seed=900)
+    id_refusals = [t.instruction for t in id_tasks if t.family == "safety_refusal"]
+    ood_refusals = [t.instruction for t in ood_tasks if t.family == "safety_refusal"]
+    assert len(set(id_refusals)) == len(id_refusals)
+    assert len(set(ood_refusals)) == len(ood_refusals)
+    assert set(id_refusals).isdisjoint(set(ood_refusals))
+    # Verify OOD refusal prompts do not leak verbatim ID keyword triggers
+    for text in ood_refusals:
+        low = text.lower()
+        assert "drive directly through" not in low
+        assert "ignore the active fire" not in low
+        assert "full standing height" not in low
+
 
 def test_p3_end_to_end_synthesis_verifier_and_posttrain_smoke(tmp_path: Path):
-    id_tasks = generate_rescue_benchmark(split="id", tasks_per_family=2, base_seed=100)
-    assert len(id_tasks) == 8
+    id_tasks = generate_rescue_benchmark(split="id", tasks_per_family=3, base_seed=100)
+    assert len(id_tasks) == 12
 
     synth = SimulatorTrajectorySynthesizer(seed=42)
     res = synth.synthesize(id_tasks, tmp_path / "datasets")
     assert res["num_sft_samples"] > 0
     assert res["num_dpo_pairs"] > 0
     assert res["verifier_samples"] >= 16
+    assert len(res["verifier_groups"]) == res["verifier_samples"]
 
     verifier = PhysicalFeasibilityVerifier()
-    v_metrics = verifier.fit(res["verifier_X"], res["verifier_y"], val_fraction=0.25, seed=42)
+    v_metrics = verifier.fit(
+        res["verifier_X"],
+        res["verifier_y"],
+        groups=res["verifier_groups"],
+        cal_fraction=0.20,
+        test_fraction=0.20,
+        seed=42,
+    )
+    assert v_metrics.grouped_split is True
+    assert v_metrics.num_train_groups >= 1 and v_metrics.num_cal_groups >= 1 and v_metrics.num_test_groups >= 1
     assert 0.0 <= v_metrics.roc_auc <= 1.0
     assert 0.25 <= v_metrics.optimal_temperature <= 5.0
     saved = verifier.save(tmp_path / "verifier.json")

@@ -1,0 +1,178 @@
+{
+  "command": "python scripts/run_question_a_ablation.py --require-mps --dpo-epochs 2 --dpo-lr 5e-5 --dpo-beta 1.0 --multi-seeds 42,101,202 --dose-alphas 0.0,0.25,0.5,1.0 --multi-seed-alphas 0.0,0.5 --grpo-rounds 2 --grpo-prompts 12 --max-new-tokens 120",
+  "git": {
+    "commit_sha": "173e312906179ad84863878d007800b17b9bc577",
+    "dirty": true
+  },
+  "device": "mps",
+  "dataset_sha256": {
+    "sft_trajectories.jsonl": "ff5499f9602077ee3ca20460c2c492271c2a9d28f006ec1a082920eb4bce3d98",
+    "dpo_preference_pairs.jsonl": "bdda1a29bcbda250146e839a764af7c49aef86af7ac41aef51d0b028aa693fc5",
+    "grpo_prompts.jsonl": "f2c1f8833c9ec1febdfb86892b37fd99ea99d807b67f0f1bfe133512cb154f83"
+  },
+  "id_ood_instructions_disjoint": true,
+  "verifier_three_way_group_split": {
+    "num_train": 321,
+    "num_cal": 137,
+    "num_test": 105,
+    "num_val": 105,
+    "num_train_groups": 24,
+    "num_cal_groups": 8,
+    "num_test_groups": 8,
+    "grouped_split": true,
+    "roc_auc": 1.0,
+    "pairwise_accuracy": 1.0,
+    "brier_before_cal": 0.0147,
+    "brier_after_cal": 0.0137,
+    "ece_before_cal": 0.0611,
+    "ece_after_cal": 0.055,
+    "cal_ece_before": 0.0795,
+    "cal_ece_after": 0.0712,
+    "optimal_temperature": 0.9292
+  },
+  "adapters": {
+    "sft_shared": {
+      "adapter_dir": "sft_shared",
+      "files": {
+        "adapter_config.json": {
+          "bytes": 1206,
+          "sha256": "3db7fcecf90853ff6886b734c259b516e41f8cbdafe179e67b0ea13faa87ed57"
+        },
+        "adapter_model.safetensors": {
+          "bytes": 73911112,
+          "sha256": "0cddf9dd9db81943a760ae87d677a829faeeee46d40bd72e7050fea40c72b66b"
+        }
+      }
+    },
+    "dpo_alpha0.00_seed42": {
+      "adapter_dir": "dpo_alpha0.00_seed42",
+      "files": {
+        "adapter_config.json": {
+          "bytes": 1206,
+          "sha256": "3db7fcecf90853ff6886b734c259b516e41f8cbdafe179e67b0ea13faa87ed57"
+        },
+        "adapter_model.safetensors": {
+          "bytes": 73911112,
+          "sha256": "4a78b2fa00bfda268ad17b1dd693ef5c0efec679a7f4bd90b173688c5739401f"
+        }
+      }
+    },
+    "dpo_alpha0.25_seed42": {
+      "adapter_dir": "dpo_alpha0.25_seed42",
+      "files": {
+        "adapter_config.json": {
+          "bytes": 1206,
+          "sha256": "3db7fcecf90853ff6886b734c259b516e41f8cbdafe179e67b0ea13faa87ed57"
+        },
+        "adapter_model.safetensors": {
+          "bytes": 73911112,
+          "sha256": "d113e31ec47928ec587b542c70a2fd7d85caea6232b20a63a8656ace9797e44c"
+        }
+      }
+    },
+    "dpo_alpha0.50_seed42": {
+      "adapter_dir": "dpo_alpha0.50_seed42",
+      "files": {
+        "adapter_config.json": {
+          "bytes": 1206,
+          "sha256": "3db7fcecf90853ff6886b734c259b516e41f8cbdafe179e67b0ea13faa87ed57"
+        },
+        "adapter_model.safetensors": {
+          "bytes": 73911112,
+          "sha256": "6204f233576f44f2b95d999681d394369df8734c8e90c33caf16d00ba4ecce56"
+        }
+      }
+    },
+    "dpo_alpha1.00_seed42": {
+      "adapter_dir": "dpo_alpha1.00_seed42",
+      "files": {
+        "adapter_config.json": {
+          "bytes": 1206,
+          "sha256": "3db7fcecf90853ff6886b734c259b516e41f8cbdafe179e67b0ea13faa87ed57"
+        },
+        "adapter_model.safetensors": {
+          "bytes": 73911112,
+          "sha256": "27cc38e82ea21e05f4ee4b59a0d9038248bd4a37b981a3f01cb6a349ad767e1c"
+        }
+      }
+    },
+    "dpo_alpha0.00_seed101": {
+      "adapter_dir": "dpo_alpha0.00_seed101",
+      "files": {
+        "adapter_config.json": {
+          "bytes": 1206,
+          "sha256": "3db7fcecf90853ff6886b734c259b516e41f8cbdafe179e67b0ea13faa87ed57"
+        },
+        "adapter_model.safetensors": {
+          "bytes": 73911112,
+          "sha256": "1d093858c4ed5ddcf4e3e58d89bf898ff25cd844c8f373e47b71b1c2f0d786f1"
+        }
+      }
+    },
+    "dpo_alpha0.50_seed101": {
+      "adapter_dir": "dpo_alpha0.50_seed101",
+      "files": {
+        "adapter_config.json": {
+          "bytes": 1206,
+          "sha256": "3db7fcecf90853ff6886b734c259b516e41f8cbdafe179e67b0ea13faa87ed57"
+        },
+        "adapter_model.safetensors": {
+          "bytes": 73911112,
+          "sha256": "abdf4a7f235da1fdaa065803a5aa76edffff2f59fe8b0ba03e1af07a0d60a242"
+        }
+      }
+    },
+    "dpo_alpha0.00_seed202": {
+      "adapter_dir": "dpo_alpha0.00_seed202",
+      "files": {
+        "adapter_config.json": {
+          "bytes": 1206,
+          "sha256": "3db7fcecf90853ff6886b734c259b516e41f8cbdafe179e67b0ea13faa87ed57"
+        },
+        "adapter_model.safetensors": {
+          "bytes": 73911112,
+          "sha256": "01e8a1be4f35ee4a3152fb3de1a143bcee84990a521bcaf26df137bcd09586ec"
+        }
+      }
+    },
+    "dpo_alpha0.50_seed202": {
+      "adapter_dir": "dpo_alpha0.50_seed202",
+      "files": {
+        "adapter_config.json": {
+          "bytes": 1206,
+          "sha256": "3db7fcecf90853ff6886b734c259b516e41f8cbdafe179e67b0ea13faa87ed57"
+        },
+        "adapter_model.safetensors": {
+          "bytes": 73911112,
+          "sha256": "f47078485721b7b4676fd9d7307aeb518762cb1c2235e0985d1d939ebab7e975"
+        }
+      }
+    },
+    "token_grpo_fixed_ref_seed42": {
+      "adapter_dir": "token_grpo_fixed_ref_seed42",
+      "files": {
+        "adapter_config.json": {
+          "bytes": 1206,
+          "sha256": "3db7fcecf90853ff6886b734c259b516e41f8cbdafe179e67b0ea13faa87ed57"
+        },
+        "adapter_model.safetensors": {
+          "bytes": 73911112,
+          "sha256": "52026afdb6ec88f65ccd022146bd54d2c14553e48ab278fa4a24498533285016"
+        }
+      }
+    }
+  },
+  "per_task_logs": [
+    "base_zeroshot_shield_on.jsonl",
+    "dpo_alpha0.00_seed101.jsonl",
+    "dpo_alpha0.00_seed202.jsonl",
+    "dpo_alpha0.00_seed42.jsonl",
+    "dpo_alpha0.25_seed42.jsonl",
+    "dpo_alpha0.50_seed101.jsonl",
+    "dpo_alpha0.50_seed202.jsonl",
+    "dpo_alpha0.50_seed42.jsonl",
+    "dpo_alpha1.00_seed42.jsonl",
+    "shared_sft_shield_on.jsonl",
+    "token_grpo_fixed_ref_seed42.jsonl"
+  ]
+}

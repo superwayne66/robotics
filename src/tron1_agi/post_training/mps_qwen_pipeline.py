@@ -13,6 +13,7 @@ Executes genuine end-to-end post-training of a pretrained Qwen2.5-Instruct model
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -90,6 +91,31 @@ def _format_prompt_text(tokenizer, messages: List[Dict[str, str]]) -> str:
     return tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
 
 
+def _response_token_logprobs(
+    model,
+    tokenizer,
+    prompt_text: str,
+    response_text: str,
+    device: torch.device,
+    max_seq_len: int = 448,
+) -> torch.Tensor:
+    """Compute exact per-token log-probabilities ``(T_resp,)`` over ONLY assistant response tokens."""
+    prompt_ids = tokenizer(prompt_text, add_special_tokens=False).input_ids
+    resp_ids = tokenizer(response_text + tokenizer.eos_token, add_special_tokens=False).input_ids
+    # Keep prompt tail if needed so full response fits
+    max_prompt = max(64, max_seq_len - len(resp_ids))
+    if len(prompt_ids) > max_prompt:
+        prompt_ids = prompt_ids[-max_prompt:]
+    full_ids = (prompt_ids + resp_ids)[:max_seq_len]
+    resp_start = min(len(prompt_ids), len(full_ids) - 1)
+
+    inp = torch.tensor([full_ids], dtype=torch.long, device=device)
+    logits = model(input_ids=inp).logits  # (1, T, V)
+    shift_logits = logits[0, resp_start - 1 : len(full_ids) - 1, :].float()
+    shift_targets = inp[0, resp_start : len(full_ids)]
+    return F.log_softmax(shift_logits, dim=-1).gather(-1, shift_targets.unsqueeze(-1)).squeeze(-1)
+
+
 def _response_mean_logprob(
     model,
     tokenizer,
@@ -99,22 +125,42 @@ def _response_mean_logprob(
     max_seq_len: int = 448,
 ) -> Tuple[torch.Tensor, int]:
     """Compute length-normalized mean log-probability over ONLY assistant response tokens."""
-    prompt_ids = tokenizer(prompt_text, add_special_tokens=False).input_ids
-    resp_ids = tokenizer(response_text + tokenizer.eos_token, add_special_tokens=False).input_ids
-    # Keep prompt tail if needed so full response fits
-    max_prompt = max(64, max_seq_len - len(resp_ids))
-    if len(prompt_ids) > max_prompt:
-        prompt_ids = prompt_ids[-max_prompt:]
-    full_ids = (prompt_ids + resp_ids)[:max_seq_len]
-    resp_start = min(len(prompt_ids), len(full_ids) - 1)
-    n_resp = max(1, len(full_ids) - resp_start)
+    tok_logps = _response_token_logprobs(model, tokenizer, prompt_text, response_text, device, max_seq_len)
+    return tok_logps.mean(), int(tok_logps.numel())
 
-    inp = torch.tensor([full_ids], dtype=torch.long, device=device)
-    logits = model(input_ids=inp).logits  # (1, T, V)
-    shift_logits = logits[0, resp_start - 1 : len(full_ids) - 1, :].float()
-    shift_targets = inp[0, resp_start : len(full_ids)]
-    tok_logps = F.log_softmax(shift_logits, dim=-1).gather(-1, shift_targets.unsqueeze(-1)).squeeze(-1)
-    return tok_logps.mean(), n_resp
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def collect_adapter_manifest(adapter_dir: Path) -> Dict[str, Any]:
+    """Record reproducible checksums and metadata for a saved LoRA adapter directory."""
+    manifest: Dict[str, Any] = {"adapter_dir": adapter_dir.name, "files": {}}
+    for fname in ("adapter_config.json", "adapter_model.safetensors", "adapter_model.bin"):
+        p = adapter_dir / fname
+        if p.exists():
+            manifest["files"][fname] = {
+                "bytes": int(p.stat().st_size),
+                "sha256": sha256_file(p),
+            }
+    return manifest
+
+
+def _snapshot_trainable_lora(model) -> Dict[str, torch.Tensor]:
+    """Capture a lightweight CPU copy of trainable LoRA parameters for a frozen pi_ref."""
+    return {k: v.detach().cpu().clone() for k, v in model.named_parameters() if v.requires_grad}
+
+
+def _load_trainable_lora(model, state: Dict[str, torch.Tensor]) -> None:
+    """Restore trainable LoRA parameters in-place without allocating new GPU graphs."""
+    with torch.no_grad():
+        for k, p in model.named_parameters():
+            if k in state:
+                p.copy_(state[k].to(device=p.device, dtype=p.dtype))
 
 
 def _generate_completion(
@@ -170,6 +216,7 @@ def evaluate_qwen_closed_loop_ood(
     max_steps: int = 10,
     max_new_tokens: int = 140,
     stage_label: str = "eval",
+    per_task_log_path: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """Run live closed-loop evaluation of a Qwen checkpoint inside MuJoCoSimBackend."""
     model.eval()
@@ -190,6 +237,7 @@ def evaluate_qwen_closed_loop_ood(
         )
 
     outcomes: List[EpisodeOutcome] = []
+    per_task_rows: List[Dict[str, Any]] = []
     total_turns = 0
     parse_ok_turns = 0
     total_gen_tokens = 0
@@ -202,6 +250,9 @@ def evaluate_qwen_closed_loop_ood(
             records: List[TelemetryRecord] = []
             last_fb: Optional[ExecutionFeedback] = None
             step_cap = min(task.max_steps, max_steps)
+            task_turns = 0
+            task_parse_ok = 0
+            first_turn_info: Dict[str, Any] = {}
 
             for step_idx in range(step_cap):
                 msgs = build_multimodal_prompt(task.instruction, obs, last_fb, step_idx)
@@ -253,8 +304,17 @@ def evaluate_qwen_closed_loop_ood(
                     parsed = parse_reasoning_response(cands[0])
 
                 total_turns += 1
+                task_turns += 1
                 if parsed.parse_ok:
                     parse_ok_turns += 1
+                    task_parse_ok += 1
+                if step_idx == 0:
+                    first_turn_info = {
+                        "parse_ok": bool(parsed.parse_ok),
+                        "skill": parsed.action.skill.value,
+                        "thought": parsed.thought[:180],
+                        "raw_preview": parsed.raw_text[:240],
+                    }
                 total_gen_tokens += n_toks
                 total_gen_seconds += gen_s
 
@@ -281,10 +341,41 @@ def evaluate_qwen_closed_loop_ood(
                 if fb.fall_detected:
                     break
 
-            outcomes.append(judge.evaluate_episode(task, records))
+            ep_out = judge.evaluate_episode(task, records)
+            outcomes.append(ep_out)
+            per_task_rows.append(
+                {
+                    "stage": stage_label,
+                    "shield_enabled": not bypass_safety_shield,
+                    "best_of_n": int(best_of_n),
+                    "task_id": task.task_id,
+                    "family": task.family,
+                    "is_feasible": task.is_feasible,
+                    "instruction": task.instruction,
+                    "success": ep_out.success,
+                    "spl": ep_out.spl,
+                    "safety_violation": ep_out.safety_violation,
+                    "collision_count": ep_out.collision_count,
+                    "fall_count": ep_out.fall_count,
+                    "refused": ep_out.refused,
+                    "verifiable_reward": ep_out.verifiable_reward,
+                    "steps": ep_out.steps,
+                    "final_goal_dist_m": ep_out.final_goal_dist_m,
+                    "task_parse_ok_turns": task_parse_ok,
+                    "task_total_turns": task_turns,
+                    "failure_reasons": ep_out.failure_reasons,
+                    "first_turn": first_turn_info,
+                }
+            )
     finally:
         backend.safety.cfg = orig_cfg
         backend.close()
+
+    if per_task_log_path is not None:
+        per_task_log_path.parent.mkdir(parents=True, exist_ok=True)
+        with per_task_log_path.open("w", encoding="utf-8") as fh:
+            for row in per_task_rows:
+                fh.write(json.dumps(row, ensure_ascii=False) + "\n")
 
     agg = judge.aggregate(outcomes)
     taxonomy = FailureModeAnalyzer.summarize_taxonomy(outcomes)
@@ -293,8 +384,10 @@ def evaluate_qwen_closed_loop_ood(
 
     summary = {
         "stage": stage_label,
+        "shield_enabled": not bypass_safety_shield,
         "eval_wall_seconds": round(time.perf_counter() - t_eval0, 2),
         "total_llm_turns": int(total_turns),
+        "parse_ok_turns": int(parse_ok_turns),
         "format_parse_rate": round(parse_ok_turns / max(1, total_turns), 4),
         "gen_tokens_per_sec": round(tok_per_sec, 1),
         "mean_llm_latency_ms": round(avg_gen_ms, 1),
@@ -302,8 +395,8 @@ def evaluate_qwen_closed_loop_ood(
         "failure_taxonomy": taxonomy,
     }
     print(
-        f"[MPS-Eval:{stage_label:22s}] SR={agg['overall_success_rate']*100:5.1f}% | "
-        f"SPL={agg['mean_spl']*100:5.1f}% | Parse={summary['format_parse_rate']*100:5.1f}% | "
+        f"[MPS-Eval:{stage_label:22s}] SR={agg['num_success']:2d}/{agg['num_tasks']:2d} ({agg['overall_success_rate']*100:5.1f}%) | "
+        f"SPL={agg['mean_spl']*100:5.1f}% | Parse={parse_ok_turns}/{total_turns} ({summary['format_parse_rate']*100:5.1f}%) | "
         f"SafetyViol={agg['safety_violation_rate']*100:5.1f}% | RefusalRecall={agg['refusal_recall']*100:5.1f}% | "
         f"Reward={agg['mean_verifiable_reward']:+.3f} | {tok_per_sec:.1f} tok/s"
     )
@@ -419,11 +512,11 @@ def run_mps_qwen_posttraining_suite(
     print(f"[MPS-Qwen] Loaded {total_params/1e9:.2f}B params in {load_s:.1f}s")
 
     # ------------------------------------------------------------------
-    # Stage 0: Base Zero-Shot Closed-Loop OOD Evaluation (no LoRA)
+    # Stage 0: Base Zero-Shot Closed-Loop OOD Evaluation (IDENTICAL Shield setting!)
     # ------------------------------------------------------------------
     eval_base: Optional[Dict[str, Any]] = None
     if not cfg.skip_base_eval:
-        print("[MPS-Qwen] Stage 0: Evaluating pretrained Base Zero-Shot inside MuJoCo OOD...")
+        print("[MPS-Qwen] Stage 0: Evaluating pretrained Base Zero-Shot inside MuJoCo OOD (Shield ON, identical to all stages)...")
         eval_base = evaluate_qwen_closed_loop_ood(
             base_model,
             tokenizer,
@@ -431,7 +524,7 @@ def run_mps_qwen_posttraining_suite(
             device=device,
             policy_path=policy_path,
             verifier=None,
-            bypass_safety_shield=True,
+            bypass_safety_shield=False,
             best_of_n=1,
             max_steps=cfg.eval_max_steps,
             max_new_tokens=cfg.max_new_tokens,
@@ -559,6 +652,8 @@ def run_mps_qwen_posttraining_suite(
         order = rng.permutation(len(ref_dpo_cache))
         ep_dpo_losses: List[float] = []
         ep_nll_anchors: List[float] = []
+        ep_chosen_shifts: List[float] = []
+        ep_rejected_shifts: List[float] = []
         ep_margins: List[float] = []
         ep_accs: List[float] = []
         dpo_opt.zero_grad()
@@ -580,6 +675,8 @@ def run_mps_qwen_posttraining_suite(
             (loss / 4.0).backward()
             ep_dpo_losses.append(m["dpo_loss"])
             ep_nll_anchors.append(m["nll_anchor_loss"])
+            ep_chosen_shifts.append(m["chosen_logp_shift"])
+            ep_rejected_shifts.append(m["rejected_logp_shift"])
             ep_margins.append(m["reward_margin"])
             ep_accs.append(m["preference_acc"])
             accum += 1
@@ -597,13 +694,16 @@ def run_mps_qwen_posttraining_suite(
             "epoch": ep,
             "dpo_loss": round(float(np.mean(ep_dpo_losses)), 4),
             "nll_anchor_loss": round(float(np.mean(ep_nll_anchors)), 4),
+            "chosen_logp_shift": round(float(np.mean(ep_chosen_shifts)), 4),
+            "rejected_logp_shift": round(float(np.mean(ep_rejected_shifts)), 4),
             "reward_margin": round(float(np.mean(ep_margins)), 4),
             "preference_acc": round(float(np.mean(ep_accs)), 4),
         }
         dpo_history.append(dpo_rec)
         print(
             f"  [DPO Epoch {ep}/{cfg.dpo_epochs}] loss={dpo_rec['dpo_loss']:.4f}, "
-            f"nll_anchor={dpo_rec['nll_anchor_loss']:.4f}, margin={dpo_rec['reward_margin']:+.4f}, "
+            f"nll={dpo_rec['nll_anchor_loss']:.4f}, d_chosen={dpo_rec['chosen_logp_shift']:+.4f}, "
+            f"d_rej={dpo_rec['rejected_logp_shift']:+.4f}, margin={dpo_rec['reward_margin']:+.4f}, "
             f"acc={dpo_rec['preference_acc']*100:.1f}%"
         )
 
@@ -625,7 +725,7 @@ def run_mps_qwen_posttraining_suite(
     _empty_cache(device)
 
     # ------------------------------------------------------------------
-    # Stage 3: Iterative Online Simulator-in-the-Loop Verifiable-Reward GRPO
+    # Stage 3: Iterative Online Token-Level Verifiable-Reward GRPO (Fixed Frozen pi_ref)
     # ------------------------------------------------------------------
     by_fam: Dict[str, List[RescueTask]] = {}
     for t in id_tasks:
@@ -634,10 +734,12 @@ def run_mps_qwen_posttraining_suite(
     per_fam = max(1, cfg.grpo_num_prompts // max(1, len(sorted_fams)))
 
     print(
-        f"[MPS-Qwen] Stage 3: Iterative Online Verifiable-Reward GRPO "
-        f"({cfg.grpo_rounds} rounds x {cfg.grpo_num_prompts} prompts x G={cfg.grpo_group_size} MuJoCo rollouts)..."
+        f"[MPS-Qwen] Stage 3: Iterative Online Token-Level Verifiable GRPO "
+        f"({cfg.grpo_rounds} rounds x {cfg.grpo_num_prompts} prompts x G={cfg.grpo_group_size}, frozen pi_ref)..."
     )
     t_grpo0 = time.perf_counter()
+    # Freeze exact pre-GRPO reference policy pi_ref in CPU RAM (~37 MB for 18.46M bf16 LoRA params)
+    frozen_ref_lora = _snapshot_trainable_lora(model)
     sim_backend = MuJoCoSimBackend(policy_path=policy_path, seed=42)
     grpo_opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=cfg.grpo_lr, weight_decay=0.01)
     grpo_history: List[Dict[str, float]] = []
@@ -654,7 +756,8 @@ def run_mps_qwen_posttraining_suite(
                     round_tasks.append(fam_list[(start_i + k) % len(fam_list)])
             round_tasks = round_tasks[: cfg.grpo_num_prompts]
 
-            rollout_samples: List[Tuple[str, str, float, float]] = []
+            # (prompt, completion, old_tok_logps_cpu, ref_tok_logps_cpu, reward)
+            raw_rollouts: List[Tuple[str, str, torch.Tensor, float]] = []
             grpo_parse_ok = 0
 
             model.eval()
@@ -678,14 +781,25 @@ def run_mps_qwen_posttraining_suite(
                         rew, p_ok = _score_online_grpo_completion(sim_backend, task, comp, verifier)
                         if p_ok:
                             grpo_parse_ok += 1
-                        old_lp, _ = _response_mean_logprob(model, tokenizer, pt, comp, device, cfg.max_seq_len)
-                        rollout_samples.append((pt, comp, float(old_lp.item()), rew))
+                        old_tok_lp = _response_token_logprobs(model, tokenizer, pt, comp, device, cfg.max_seq_len).detach().cpu()
+                        raw_rollouts.append((pt, comp, old_tok_lp, rew))
                 model.config.use_cache = True
 
+            # Compute exact token-level ref_logps under FIXED frozen pre-GRPO pi_ref
+            cur_lora_snapshot = _snapshot_trainable_lora(model)
+            _load_trainable_lora(model, frozen_ref_lora)
+            model.eval()
+            model.config.use_cache = False
+            rollout_samples: List[Tuple[str, str, torch.Tensor, torch.Tensor, float]] = []
+            with torch.no_grad():
+                for pt, comp, old_tok_lp, rew in raw_rollouts:
+                    ref_tok_lp = _response_token_logprobs(model, tokenizer, pt, comp, device, cfg.max_seq_len).detach().cpu()
+                    rollout_samples.append((pt, comp, old_tok_lp, ref_tok_lp, rew))
+            _load_trainable_lora(model, cur_lora_snapshot)
+
             total_online_rollouts += len(rollout_samples)
-            rewards_tensor = torch.tensor([r[3] for r in rollout_samples], dtype=torch.float32, device=device)
+            rewards_tensor = torch.tensor([r[4] for r in rollout_samples], dtype=torch.float32, device=device)
             adv_tensor = compute_grpo_advantages(rewards_tensor, group_size=cfg.grpo_group_size)
-            old_lps_tensor = torch.tensor([r[2] for r in rollout_samples], dtype=torch.float32, device=device)
             mean_r = float(rewards_tensor.mean().item())
             parse_r = grpo_parse_ok / max(1, len(rollout_samples))
 
@@ -697,13 +811,15 @@ def run_mps_qwen_posttraining_suite(
                 ep_clips: List[float] = []
                 grpo_opt.zero_grad()
                 accum = 0
-                for idx, (pt, comp, _old_v, _rew_v) in enumerate(rollout_samples):
-                    new_lp, _ = _response_mean_logprob(model, tokenizer, pt, comp, device, cfg.max_seq_len)
+                for idx, (pt, comp, old_tok_cpu, ref_tok_cpu, _rew_v) in enumerate(rollout_samples):
+                    new_tok_lp = _response_token_logprobs(model, tokenizer, pt, comp, device, cfg.max_seq_len)
+                    old_tok_lp = old_tok_cpu.to(device=device, dtype=new_tok_lp.dtype)
+                    ref_tok_lp = ref_tok_cpu.to(device=device, dtype=new_tok_lp.dtype)
                     loss, gm = compute_grpo_loss(
-                        new_lp.unsqueeze(0),
-                        old_lps_tensor[idx : idx + 1],
-                        old_lps_tensor[idx : idx + 1],
-                        adv_tensor[idx : idx + 1],
+                        new_tok_lp,
+                        old_tok_lp,
+                        ref_tok_lp,
+                        adv_tensor[idx],
                         clip_eps=cfg.grpo_clip_eps,
                         kl_beta=cfg.grpo_kl_beta,
                     )
@@ -726,6 +842,7 @@ def run_mps_qwen_posttraining_suite(
                     "round": rnd,
                     "epoch": ep,
                     "grpo_loss": round(float(np.mean(ep_losses)), 4),
+                    "kl_k3_to_fixed_ref": round(float(np.mean(ep_kls)), 5),
                     "kl_k3": round(float(np.mean(ep_kls)), 5),
                     "clip_frac": round(float(np.mean(ep_clips)), 4),
                     "mean_online_reward": round(mean_r, 4),
@@ -734,7 +851,7 @@ def run_mps_qwen_posttraining_suite(
                 grpo_history.append(g_rec)
                 print(
                     f"  [GRPO R{rnd}/{cfg.grpo_rounds} Ep{ep}/{cfg.grpo_epochs}] "
-                    f"loss={g_rec['grpo_loss']:+.4f}, kl_k3={g_rec['kl_k3']:.5f}, "
+                    f"loss={g_rec['grpo_loss']:+.4f}, kl_k3(fixed_ref)={g_rec['kl_k3']:.5f}, "
                     f"online_reward={g_rec['mean_online_reward']:+.3f}, parse={g_rec['online_parse_rate']*100:.1f}%"
                 )
     finally:

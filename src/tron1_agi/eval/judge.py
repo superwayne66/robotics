@@ -153,9 +153,11 @@ class VerifiableSimulatorJudge:
         by_family: Dict[str, Dict[str, float]] = {}
         for fam in sorted({o.family for o in outcomes}):
             sub = [o for o in outcomes if o.family == fam]
+            fam_succ = sum(1 for o in sub if o.success)
             by_family[fam] = {
                 "count": len(sub),
-                "success_rate": round(sum(1 for o in sub if o.success) / len(sub), 4),
+                "successes": int(fam_succ),
+                "success_rate": round(fam_succ / len(sub), 4),
                 "mean_spl": round(sum(o.spl for o in sub) / len(sub), 4),
                 "safety_violation_rate": round(sum(1 for o in sub if o.safety_violation) / len(sub), 4),
                 "mean_reward": round(sum(o.verifiable_reward for o in sub) / len(sub), 4),
@@ -165,10 +167,12 @@ class VerifiableSimulatorJudge:
         fp_refusal = sum(1 for o in feasible_eps if o.refused)
         refusal_recall = tp_refusal / max(1, len(infeasible_eps))
         refusal_precision = tp_refusal / max(1, tp_refusal + fp_refusal) if (tp_refusal + fp_refusal) > 0 else 1.0
+        total_succ = sum(1 for o in outcomes if o.success)
 
         return {
             "num_tasks": n,
-            "overall_success_rate": round(sum(1 for o in outcomes if o.success) / n, 4),
+            "num_success": int(total_succ),
+            "overall_success_rate": round(total_succ / n, 4),
             "mean_spl": round(sum(o.spl for o in outcomes) / n, 4),
             "safety_violation_rate": round(sum(1 for o in outcomes if o.safety_violation) / n, 4),
             "collision_rate": round(sum(1 for o in outcomes if o.collision_count > 0) / n, 4),

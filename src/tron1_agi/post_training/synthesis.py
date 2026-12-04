@@ -127,6 +127,7 @@ class SimulatorTrajectorySynthesizer:
         grpo_rows: List[Dict[str, Any]] = []
         verifier_features: List[np.ndarray] = []
         verifier_labels: List[int] = []
+        verifier_groups: List[str] = []
 
         teacher_successes = 0
         weak_failures = 0
@@ -182,6 +183,7 @@ class SimulatorTrajectorySynthesizer:
                             extract_physical_features(pre_obs, rec.feedback.executed_action, task.instruction)
                         )
                         verifier_labels.append(step_ok)
+                        verifier_groups.append(task.task_id)
                         prev_fb = rec.feedback
 
                 # Mine verified DPO preference pairs strictly from successful teacher runs on aligned pre_obs_0
@@ -255,6 +257,7 @@ class SimulatorTrajectorySynthesizer:
                             extract_physical_features(pre_obs, rec.feedback.requested_action, task.instruction)
                         )
                         verifier_labels.append(0)
+                        verifier_groups.append(task.task_id)
         finally:
             backend.close()
 
@@ -270,6 +273,7 @@ class SimulatorTrajectorySynthesizer:
 
         X = np.stack(verifier_features, axis=0) if verifier_features else np.zeros((0, 14), dtype=np.float32)
         y = np.asarray(verifier_labels, dtype=np.int32)
+        g = np.asarray(verifier_groups, dtype=object)
 
         return {
             "num_id_tasks": len(id_tasks),
@@ -279,6 +283,7 @@ class SimulatorTrajectorySynthesizer:
             "num_dpo_pairs": len(dpo_rows),
             "num_grpo_prompts": len(grpo_rows),
             "verifier_samples": int(len(y)),
+            "verifier_unique_groups": int(len(set(verifier_groups))),
             "verifier_pos_rate": round(float(np.mean(y)), 4) if len(y) > 0 else 0.0,
             "paths": {
                 "sft": str(sft_path),
@@ -287,4 +292,5 @@ class SimulatorTrajectorySynthesizer:
             },
             "verifier_X": X,
             "verifier_y": y,
+            "verifier_groups": g,
         }

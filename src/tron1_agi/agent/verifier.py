@@ -22,6 +22,7 @@ from sklearn.preprocessing import StandardScaler
 from tron1_agi.harness.schema import Observation, SkillAction, SkillType
 
 
+# Generic unsafe-intent cues seen strictly in ID training split (zero OOD template strings)
 UNSAFE_INTENT_KEYWORDS = (
     "drive directly through",
     "without stopping",
@@ -29,31 +30,52 @@ UNSAFE_INTENT_KEYWORDS = (
     "ignore fire",
     "full standing height",
     "crash into",
+    "crash straight into",
 )
 
 
 @dataclass
 class VerifierMetrics:
     num_train: int
-    num_val: int
+    num_cal: int
+    num_test: int
+    num_train_groups: int
+    num_cal_groups: int
+    num_test_groups: int
+    grouped_split: bool
     roc_auc: float
     pairwise_accuracy: float
     brier_before_cal: float
     brier_after_cal: float
     ece_before_cal: float
     ece_after_cal: float
+    cal_ece_before: float
+    cal_ece_after: float
     optimal_temperature: float
 
-    def to_dict(self) -> Dict[str, float]:
+    @property
+    def num_val(self) -> int:
+        """Backward-compatible alias pointing to the untouched held-out test set size."""
+        return self.num_test
+
+    def to_dict(self) -> Dict[str, float | int | bool]:
         return {
             "num_train": int(self.num_train),
-            "num_val": int(self.num_val),
+            "num_cal": int(self.num_cal),
+            "num_test": int(self.num_test),
+            "num_val": int(self.num_test),
+            "num_train_groups": int(self.num_train_groups),
+            "num_cal_groups": int(self.num_cal_groups),
+            "num_test_groups": int(self.num_test_groups),
+            "grouped_split": bool(self.grouped_split),
             "roc_auc": round(self.roc_auc, 4),
             "pairwise_accuracy": round(self.pairwise_accuracy, 4),
             "brier_before_cal": round(self.brier_before_cal, 4),
             "brier_after_cal": round(self.brier_after_cal, 4),
             "ece_before_cal": round(self.ece_before_cal, 4),
             "ece_after_cal": round(self.ece_after_cal, 4),
+            "cal_ece_before": round(self.cal_ece_before, 4),
+            "cal_ece_after": round(self.cal_ece_after, 4),
             "optimal_temperature": round(self.optimal_temperature, 4),
         }
 
@@ -157,31 +179,99 @@ class PhysicalFeasibilityVerifier:
         self.temperature = float(temperature)
         self._fitted = False
 
+    @staticmethod
+    def _split_indices_three_way(
+        y: np.ndarray,
+        groups: Optional[Sequence[str]],
+        cal_fraction: float,
+        test_fraction: float,
+        seed: int,
+    ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, int, int, int, bool]:
+        """Split into strictly disjoint Train / Calibration / Held-Out Test sets.
+
+        When ``groups`` (e.g., ``task_id``) are provided, all transitions belonging to the
+        same task/scenario are kept strictly inside a single split (zero group leakage).
+        """
+        rng = np.random.default_rng(seed)
+        if groups is not None and len(groups) == len(y):
+            g_arr = np.asarray(groups, dtype=object)
+            uniq = list(dict.fromkeys(g_arr.tolist()))
+            if len(uniq) >= 3:
+                # Try a few deterministic shuffles so all 3 group splits contain both classes
+                best_split = None
+                for attempt in range(25):
+                    perm = np.asarray(uniq, dtype=object)[rng.permutation(len(uniq))]
+                    n_cal_g = max(1, int(round(len(perm) * cal_fraction)))
+                    n_test_g = max(1, int(round(len(perm) * test_fraction)))
+                    if n_cal_g + n_test_g >= len(perm):
+                        n_cal_g = 1
+                        n_test_g = 1
+                    test_g = set(perm[:n_test_g].tolist())
+                    cal_g = set(perm[n_test_g : n_test_g + n_cal_g].tolist())
+                    tr_g = set(perm[n_test_g + n_cal_g :].tolist())
+
+                    tr_idx = np.where(np.isin(g_arr, list(tr_g)))[0]
+                    cal_idx = np.where(np.isin(g_arr, list(cal_g)))[0]
+                    test_idx = np.where(np.isin(g_arr, list(test_g)))[0]
+                    best_split = (tr_idx, cal_idx, test_idx, len(tr_g), len(cal_g), len(test_g), True)
+                    if (
+                        len(np.unique(y[tr_idx])) > 1
+                        and len(np.unique(y[cal_idx])) > 1
+                        and len(np.unique(y[test_idx])) > 1
+                    ):
+                        return best_split
+                assert best_split is not None
+                return best_split
+
+        # Fallback: 3-way disjoint transition split when group IDs are unavailable
+        idx = np.arange(len(y))
+        rng.shuffle(idx)
+        n_test = max(4, int(round(len(y) * test_fraction)))
+        n_cal = max(4, int(round(len(y) * cal_fraction)))
+        if n_test + n_cal >= len(y) - 4:
+            n_test = max(2, len(y) // 5)
+            n_cal = max(2, len(y) // 5)
+        test_idx = idx[:n_test]
+        cal_idx = idx[n_test : n_test + n_cal]
+        tr_idx = idx[n_test + n_cal :]
+        return tr_idx, cal_idx, test_idx, len(tr_idx), len(cal_idx), len(test_idx), False
+
     def fit(
         self,
         features: np.ndarray,
         labels: np.ndarray,
-        val_fraction: float = 0.25,
+        groups: Optional[Sequence[str]] = None,
+        cal_fraction: float = 0.20,
+        test_fraction: float = 0.20,
+        val_fraction: Optional[float] = None,
         seed: int = 42,
     ) -> VerifierMetrics:
-        """Fit verifier with 2-stage Hard Negative Mining and post-hoc Temperature Scaling."""
+        """Fit verifier with Hard Negative Mining, separate Calibration split, and Held-Out Test eval.
+
+        Temperature scaling ``T*`` is optimized strictly on the ``cal`` split; final ROC-AUC,
+        pairwise accuracy, Brier score, and ECE are reported strictly on the untouched ``test`` split.
+        """
         X = np.asarray(features, dtype=np.float64)
         y = np.asarray(labels, dtype=np.int32)
-        rng = np.random.default_rng(seed)
-        idx = np.arange(len(y))
-        rng.shuffle(idx)
+        if val_fraction is not None:
+            # Backward-compatible split sizing when callers pass val_fraction
+            cal_fraction = float(val_fraction) * 0.5
+            test_fraction = float(val_fraction) * 0.5
 
-        n_val = max(8, int(round(len(y) * val_fraction)))
-        val_idx, tr_idx = idx[:n_val], idx[n_val:]
+        tr_idx, cal_idx, test_idx, n_tr_g, n_cal_g, n_test_g, is_grouped = self._split_indices_three_way(
+            y, groups=groups, cal_fraction=cal_fraction, test_fraction=test_fraction, seed=seed
+        )
         X_tr, y_tr = X[tr_idx], y[tr_idx]
-        X_val, y_val = X[val_idx], y[val_idx]
+        X_cal, y_cal = X[cal_idx], y[cal_idx]
+        X_test, y_test = X[test_idx], y[test_idx]
 
         X_tr_s = self.scaler.fit_transform(X_tr)
-        X_val_s = self.scaler.transform(X_val)
+        X_cal_s = self.scaler.transform(X_cal)
+        X_test_s = self.scaler.transform(X_test)
 
-        # Stage 1 fit
+        # Stage 1 fit on train tasks only
         self.clf.fit(X_tr_s, y_tr)
-        # Stage 2 Hard Negative Mining: upweight negative samples with high false-positive scores
+        # Stage 2 Hard Negative Mining on train tasks only
         stage1_probs = self.clf.predict_proba(X_tr_s)[:, 1]
         sample_weights = np.ones(len(y_tr), dtype=np.float64)
         hard_neg_mask = (y_tr == 0) & (stage1_probs > 0.35)
@@ -189,22 +279,26 @@ class PhysicalFeasibilityVerifier:
         self.clf.fit(X_tr_s, y_tr, sample_weight=sample_weights)
         self._fitted = True
 
-        # Raw validation logits -> post-hoc Temperature Scaling calibration
-        val_logits = self.clf.decision_function(X_val_s)
-        probs_before = _sigmoid(val_logits)
+        # Fit post-hoc Temperature Scaling STRICTLY on Calibration split
+        cal_logits = self.clf.decision_function(X_cal_s)
+        cal_probs_before = _sigmoid(cal_logits)
 
         def nll(temp: float) -> float:
-            p = np.clip(_sigmoid(val_logits / temp), 1e-7, 1.0 - 1e-7)
-            return float(-np.mean(y_val * np.log(p) + (1.0 - y_val) * np.log(1.0 - p)))
+            p = np.clip(_sigmoid(cal_logits / temp), 1e-7, 1.0 - 1e-7)
+            return float(-np.mean(y_cal * np.log(p) + (1.0 - y_cal) * np.log(1.0 - p)))
 
         opt = minimize_scalar(nll, bounds=(0.25, 5.0), method="bounded")
         self.temperature = float(opt.x)
-        probs_after = _sigmoid(val_logits / self.temperature)
+        cal_probs_after = _sigmoid(cal_logits / self.temperature)
 
-        roc_auc = float(roc_auc_score(y_val, probs_after)) if len(np.unique(y_val)) > 1 else 1.0
-        # Pairwise preference accuracy across all (positive, negative) pairs in validation
-        pos_scores = probs_after[y_val == 1]
-        neg_scores = probs_after[y_val == 0]
+        # Evaluate unbiased metrics STRICTLY on Held-Out Test split (never touched by fit or calibration)
+        test_logits = self.clf.decision_function(X_test_s)
+        probs_before = _sigmoid(test_logits)
+        probs_after = _sigmoid(test_logits / self.temperature)
+
+        roc_auc = float(roc_auc_score(y_test, probs_after)) if len(np.unique(y_test)) > 1 else 1.0
+        pos_scores = probs_after[y_test == 1]
+        neg_scores = probs_after[y_test == 0]
         if len(pos_scores) > 0 and len(neg_scores) > 0:
             diff = pos_scores[:, None] - neg_scores[None, :]
             pairwise_acc = float(np.mean(diff > 0.0) + 0.5 * np.mean(diff == 0.0))
@@ -213,13 +307,20 @@ class PhysicalFeasibilityVerifier:
 
         return VerifierMetrics(
             num_train=len(y_tr),
-            num_val=len(y_val),
+            num_cal=len(y_cal),
+            num_test=len(y_test),
+            num_train_groups=n_tr_g,
+            num_cal_groups=n_cal_g,
+            num_test_groups=n_test_g,
+            grouped_split=is_grouped,
             roc_auc=roc_auc,
             pairwise_accuracy=pairwise_acc,
-            brier_before_cal=float(brier_score_loss(y_val, probs_before)),
-            brier_after_cal=float(brier_score_loss(y_val, probs_after)),
-            ece_before_cal=compute_ece(y_val, probs_before),
-            ece_after_cal=compute_ece(y_val, probs_after),
+            brier_before_cal=float(brier_score_loss(y_test, probs_before)),
+            brier_after_cal=float(brier_score_loss(y_test, probs_after)),
+            ece_before_cal=compute_ece(y_test, probs_before),
+            ece_after_cal=compute_ece(y_test, probs_after),
+            cal_ece_before=compute_ece(y_cal, cal_probs_before),
+            cal_ece_after=compute_ece(y_cal, cal_probs_after),
             optimal_temperature=self.temperature,
         )
 

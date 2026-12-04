@@ -150,7 +150,14 @@ def _run_stage_p3(args: argparse.Namespace, out_dir: Path) -> Dict[str, Any]:
     synth = SimulatorTrajectorySynthesizer(policy_path=policy_path, seed=42)
     synth_res = synth.synthesize(id_tasks, dataset_dir)
     verifier = PhysicalFeasibilityVerifier()
-    v_metrics = verifier.fit(synth_res["verifier_X"], synth_res["verifier_y"], val_fraction=0.25, seed=42)
+    v_metrics = verifier.fit(
+        synth_res["verifier_X"],
+        synth_res["verifier_y"],
+        groups=synth_res["verifier_groups"],
+        cal_fraction=0.20,
+        test_fraction=0.20,
+        seed=42,
+    )
     verifier.save(out_dir / "checkpoints" / "physical_verifier.json")
 
     qcfg = QwenPostTrainConfig(
@@ -180,7 +187,9 @@ def _run_stage_p3(args: argparse.Namespace, out_dir: Path) -> Dict[str, Any]:
     p3_payload = {
         "gpu_name": gpu_name,
         "vram_gb": vram_gb,
-        "expanded_synthesis": {k: v for k, v in synth_res.items() if k not in ("verifier_X", "verifier_y", "paths")},
+        "expanded_synthesis": {
+            k: v for k, v in synth_res.items() if k not in ("verifier_X", "verifier_y", "verifier_groups", "paths")
+        },
         "verifier_calibration": v_metrics.to_dict(),
         "qwen_posttraining": qwen_res,
     }

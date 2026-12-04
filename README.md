@@ -65,7 +65,7 @@ See [docs/architecture.md](docs/architecture.md) for detailed design notes (incl
 
 > All numbers below were **measured directly on real hardware** from reproducible scripts in `scripts/` and archived in `results/`:
 > 1. **NVIDIA Tesla T4 (CUDA 12, 14.6 GB VRAM, Colab Pro High-RAM)** — 4,096-env MuJoCo MJX GPU scaling & end-to-end jitted MJX PPO (`results/colab_t4_cuda_mjx_benchmark.json`).
-> 2. **Apple M4 Pro Metal GPU (`PyTorch MPS`, 24 GB Unified Memory)** — Real pretrained `Qwen/Qwen2.5-1.5B-Instruct` (`bfloat16`) LoRA SFT → Vanilla DPO vs. RPO NLL-Anchored DPO → 3-Round Iterative Online Verifiable GRPO → Test-Time Scaling (`Best-of-1/2/4`) closed-loop MuJoCo OOD benchmarks + MPS Residual PPO (`results/mac_mps_gpu_experiments.json`, `results/mac_mps_rpo_ablation.json`).
+> 2. **Apple M4 Pro Metal GPU (`PyTorch MPS`, 24 GB Unified Memory)** — Controlled Question-A multi-seed ablation on pretrained `Qwen/Qwen2.5-1.5B-Instruct` (`bfloat16`, fixed SFT checkpoint, identical `AsyncSafetyShield`, strictly disjoint ID/OOD refusal splits, 3-way group-split Verifier, token-level fixed-reference GRPO, plus full audit logs under `results/repro/`).
 > 3. **Apple M4 Pro CPU** — Baseline P1/P2/P3 reference benchmarks (`results/p1_rl_benchmark.json`, `results/p2_harness_summary.json`, `results/p3_benchmark_and_posttrain.json`).
 
 ### Real GPU Hardware Benchmarks (NVIDIA Tesla T4 CUDA & Apple M4 Pro Metal MPS)
@@ -88,29 +88,46 @@ See [docs/architecture.md](docs/architecture.md) for detailed design notes (incl
 
 * **PyTorch CUDA Residual PPO (65,536 timesteps, Tesla T4)**: Fixed LQR prior `830.40` (`vx` RMSE `0.2441 m/s`) → Residual PPO `821.31` (`vx` RMSE `0.2500 m/s`).
 
-#### B. Apple M4 Pro Metal GPU (`PyTorch MPS`, 24 GB) — Real `Qwen/Qwen2.5-1.5B-Instruct` Post-Training Ablation: Vanilla DPO vs. RPO + Iterative Online GRPO + Test-Time Scaling
+#### B. Apple M4 Pro Metal GPU (`PyTorch MPS`, 24 GB) — Controlled Question-A Study: Preventing Small-Data Preference Collapse on Structured-Output Agents
 
-![Apple M4 Pro Qwen2.5-1.5B RPO & GRPO Ablation](results/mac_mps_rpo_ablation.png)
+![Controlled Question-A NLL-Anchor Ablation](results/question_a_nll_anchor_ablation.png)
 
-*Measured end-to-end on Apple M4 Pro Metal GPU (`torch.device("mps")`, `bfloat16`, PEFT LoRA `r=16, alpha=32`, `18.46M` trainable params = `1.20%` of `1.544B`; live closed-loop evaluation inside `MuJoCoSimBackend` over **16 unseen OOD rescue tasks**, 4 per family; Run 1 archived in `results/mac_mps_gpu_experiments.json`, Run 2 ablation in `results/mac_mps_rpo_ablation.json`).*
+**Research Question A**: *How can we prevent small-data preference optimization (DPO) from causing chosen-sequence likelihood displacement and destroying structured `<think>/<action>` agent output?*
 
-| Run | Real `Qwen2.5-1.5B-Instruct` Stage | JSON Parse Rate | OOD Success (SR) | Mean SPL | Safety Viol | Refusal Recall | Mean Verifiable Reward | MPS Throughput (Latency/Turn) |
-| :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| Run 1 | `qwen_base_zeroshot` (Pretrained Base) | 0.7% | 6.2% | 6.2% | 0.0% | 25.0% | -0.068 | 55.4 tok/s (2,423 ms) |
-| Run 1 | `qwen_lora_sft` (Pre-fix 1-step obs shift, 3 ep) | 100.0% | 31.2% | 31.2% | 6.2% | 100.0% | +0.066 | 39.7 tok/s (2,707 ms) |
-| Run 1 | `qwen_lora_sft_dpo` (**Vanilla DPO**, `nll_anchor=0.0`) | 30.6% | 0.0% | 0.0% | 0.0% | 0.0% | -0.153 | 35.1 tok/s (3,771 ms) |
-| Run 2 | `qwen_lora_sft` (Aligned `pre_obs_t → action_t`, 3 ep) | **100.0%** | 37.5% | 37.5% | **0.0%** | 50.0% | +0.319 | 42.7 tok/s (2,573 ms) |
-| Run 2 | `qwen_lora_sft_dpo` (**RPO-DPO**, `nll_anchor=0.5`, 2 ep) | **93.7%** | 31.2% | 30.1% | 6.2% | 50.0% | +0.151 | 44.6 tok/s (2,595 ms) |
-| **Run 2** | **`qwen_lora_grpo` (3-Round Online GRPO, 144 rollouts)** | **98.2%** | **50.0%** | **48.9%** | **0.0%** | **100.0%** | **+0.582** | 48.1 tok/s (2,426 ms) |
-| **Run 2** | **`qwen_grpo_plus_verifier` (Best-of-2 + Shield)** | **99.1%** | **50.0%** | **48.9%** | **0.0%** | **100.0%** | **+0.583** | 44.9 tok/s (5,154 ms) |
-| Run 2 | `qwen_grpo_best_of_4` (Best-of-4 + Shield) | 98.2% | 43.8% | 43.8% | **0.0%** | **100.0%** | +0.383 | **77.5 tok/s** batched (6,188 ms) |
+**Experimental Controls (Zero Confounds — Full Audit Bundle in [`results/repro/`](results/repro/))**:
+* **Identical Safety Shield Across All Stages**: `AsyncSafetyShield` is **enabled identically** (`bypass_safety_shield=False`) for Base Zero-Shot, Shared SFT, every DPO/RPO arm, and Token-Level GRPO.
+* **Strictly Disjoint ID vs. OOD Refusal Split**: ID and OOD `safety_refusal` tasks use completely disjoint phrasings and randomized geometry (`assert id_instrs.isdisjoint(ood_instrs)` verified in CI).
+* **3-Way Task-Group Verifier Calibration**: `PhysicalFeasibilityVerifier` splits `563` ID transitions strictly by `task_id` into **`24` train (`321`) / `8` calibration (`137`) / `8` held-out test (`105`)** task groups (zero task overlap). Temperature `T* = 0.9292` is fitted strictly on `cal`; unbiased held-out test metrics: **ROC-AUC = `1.000`**, **Pairwise Acc = `1.000`**, **ECE `0.0611 → 0.0550`**, **Brier `0.0147 → 0.0137`**.
+* **Single Isolated Variable ($\alpha_{\text{NLL}}$)**: Every DPO/RPO arm starts from the **exact same frozen LoRA SFT checkpoint** (`sft_shared`, SHA-256 `0cddf9dd...`), exact same `38` aligned preference pairs, and fixed `beta=1.0`, `lr=5e-5`, `epochs=2`, AdamW.
 
-* **Closed-Loop Research Findings (Diagnosis → Fix → Controlled Ablation)**:
-  1. **Data-Centric Observation Alignment Fix (`synthesis.py`)**: Inspecting Run 1 JSONL transcripts uncovered a 1-step observation shift (pairing post-action `obs_{t+1}` with `action_t`) plus unsuccessful teacher episodes in DPO pairs. Fixing strict `(pre_obs_t → action_t)` alignment and filtering DPO strictly to verified successful episodes immediately boosted `PhysicalFeasibilityVerifier` calibration (**ROC-AUC `0.9907 → 0.9986`**, **ECE cut 51.4%: `0.0613 → 0.0298`** at `T* = 0.3699`), lifted LoRA SFT OOD SR (`31.2% → 37.5%`, `terrain_adapt: 0% → 100%`), drove SFT safety violations `6.2% → 0.0%`, and increased verifiable reward nearly 5× (`+0.066 → +0.319`).
-  2. **Vanilla DPO Format Collapse vs. RPO NLL-Anchored DPO**: Unregularized Vanilla DPO (`nll_anchor=0.0`, `beta=1.0`, `lr=5e-5`, 3 ep) pushed reward margin to `+7.63` and triggered textbook **chosen-sequence likelihood displacement**, collapsing JSON parse rate from `100.0% → 30.6%` and OOD SR to `0.0%` (archived in [Run 1 diagnostic plot](results/mac_mps_qwen_posttraining.png)). Adding our **RPO NLL-Anchor** (`--dpo-nll-anchor 0.5`, `beta=0.5`, `lr=2e-5`, 2 ep): $\mathcal{L}_{\text{RPO}} = \mathcal{L}_{\text{DPO}} + \alpha_{\text{NLL}} (-\log \pi_\theta(y_{\text{chosen}}))$ held chosen NLL tightly at `0.0969 → 0.0892` (margin `+0.69 → +2.43`, acc `94.7% → 100.0%`), preserving **`93.7%`** valid JSON (`+63.1 pts` vs. Vanilla DPO) and **`31.2%`** OOD SR (`+31.2 pts`).
-  3. **3-Round Iterative Online Verifiable GRPO Decisively Surpasses SFT**: Running 3 fresh on-policy MuJoCo rollout rounds (`3 × 12 ID prompts × G=4 = 144` live physics rollouts, `kl_k3 ∈ [0.0028, 0.0468]`) lifted unseen OOD SR to **`50.0%`** (**`+12.5 pts`** over aligned SFT, **`+43.8 pts`** over Base), doubled `Refusal Recall` to **`100.0%`** (`4/4` unseen `safety_refusal` + `4/4` unseen `terrain_adapt`), eliminated `physical_hallucination` failures (`2 → 0`), cut collisions (`18.8% → 6.2%`), drove `SafetyViol` to **`0.0%`**, and nearly doubled verifiable reward (`+0.319 → +0.582`).
-  4. **Test-Time Compute Scaling (`Best-of-1/2/4`) & Verifier Over-Optimization**: `Best-of-2` with the calibrated verifier hit peak quality (`SR 50.0%`, `Parse 99.1%`, `SafetyViol 0.0%`, `Reward +0.583`). Scaling to `Best-of-4` (`77.5 tok/s` batched) maintained `0.0%` safety violations but introduced 1 `false_refusal` (`refusal_precision: 1.0 → 0.8`, `SR: 50.0% → 43.8%`), empirically demonstrating **single-step safety-verifier Goodharting** and motivating multi-step Process Reward Models (PRMs).
-* **Supporting MPS P1 Residual PPO (`results/mac_mps_gpu_experiments.json`)**: `65,536` steps in `154.75 s` (`10.97 s` MPS PPO updates), `100.0%` push survival (`28/28`), exported ONNX latency **`0.0082 ms`** mean / **`0.0082 ms`** P50 / **`0.0086 ms`** P95 / **`0.0135 ms`** P99 (**`121.4 kHz`** max).
+##### 1. Multi-Seed Controlled Comparison (`seeds = 42, 101, 202`; 16 Unseen OOD Tasks = 4 per Family)
+
+| Model Stage (Identical Shield ON) | OOD Success (`k/16`) | Per-Family (`Nav / Terr / Self / Ref`, `/4`) | JSON Parse (`ok/tot`) | Chosen $\Delta\log\pi(y^+)$ | Safety Viol | Refusal Recall / Prec | Mean Reward |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `Base Zero-Shot` (`Qwen2.5-1.5B`) | 0/16 (0.0%) | `0 / 0 / 0 / 0` | 0/144 (0.0%) | — | 0.0% | 0.0% / 100% | -0.180 |
+| `Shared LoRA SFT` (`sft_shared`, 3 ep) | 2/16 (12.5%) | `0 / 2 / 0 / 0` | 134/142 (**94.4%**) | `0.000` (ref) | 6.2% | 0.0% / 100% | -0.110 |
+| **`Vanilla DPO` ($\alpha_{\text{NLL}}=0.0$, 3 seeds)** | **0.0 ± 0.0%** (`0/16, 0/16, 0/16`) | `0 / 0 / 0 / 0` (all 3 seeds) | **6.7 ± 2.4%** (`3.5%, 9.0%, 7.6%`) | **`-0.196 ± 0.040`** | 0.0% | 0.0% / 100% | -0.178 ± 0.002 |
+| **`RPO-DPO` ($\alpha_{\text{NLL}}=0.5$, 3 seeds)** | **31.2 ± 0.0%** (`5/16, 5/16, 5/16`) | `0 / 1 / 0 / 4` (all 3 seeds) | **90.5 ± 6.8%** (`86.8%, 84.6%, 100.0%`) | **`+0.041 ± 0.0002`** | **0.0%** | **100.0%** / 37.7% | **+0.457 ± 0.032** |
+| `Token-Level GRPO` (Fixed $\pi_{\text{ref}}$, `seed=42`, 96 rollouts) | 4/16 (25.0%) | `0 / 0 / 0 / 4` | 50/52 (**96.2%**) | fixed $\pi_{\text{ref}}$ | **0.0%** | **100.0%** / 33.3% | +0.366 |
+
+##### 2. Dose-Response Sweep over $\alpha_{\text{NLL}}$ (`seed = 42`, Fixed SFT, Fixed `beta=1.0, lr=5e-5, epochs=2`)
+
+| $\alpha_{\text{NLL}}$ | Final $\Delta\log\pi(y^+)$ | Final Chosen NLL | Final $\Delta\log\pi(y^-)$ | JSON Parse (`ok/tot`) | OOD SR (`k/16`) | Per-Family (`Nav/Terr/Self/Ref`) | False Refusals (`Ref Prec`) | Mean Reward |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `0.00` (Vanilla DPO) | **-0.2528** | 0.3713 | -8.2211 | 5/144 (3.5%) | 0/16 (0.0%) | `0 / 0 / 0 / 0` | 0 (100%) | -0.180 |
+| **`0.25` (RPO)** | **+0.0384** | 0.0801 | -7.4355 | **61/69 (88.4%)** | **5/16 (31.2%)** | `0 / 1 / 0 / 4` | 6 (40%) | **+0.443** |
+| **`0.50` (RPO)** | **+0.0408** | 0.0777 | -7.1633 | **59/68 (86.8%)** | **5/16 (31.2%)** | `0 / 1 / 0 / 4` | 6 (40%) | +0.420 |
+| `1.00` (Strong RPO) | **+0.0443** | **0.0742** | -7.0628 | 98/132 (74.2%) | 3/16 (18.8%) | `0 / 1 / 0 / 2` | **0 (100%)** | +0.119 |
+
+* **Key Scientific Takeaways & Honest Limitations**:
+  1. **Direct Proof of Likelihood Displacement & RPO Stabilization**: Under identical data, SFT checkpoint, and hyperparameters, Vanilla DPO ($\alpha_{\text{NLL}}=0.0$) consistently drove chosen-sequence log-probability downward across all 3 seeds ($\Delta\log\pi(y^+) = -0.196 \pm 0.040$, chosen NLL `0.314`), collapsing structured JSON parsing to `6.7 ± 2.4%` (`0/16` across all 3 seeds). Adding the chosen-NLL anchor ($\mathcal{L}_{\text{RPO}} = \mathcal{L}_{\text{DPO}} + \alpha_{\text{NLL}} (-\log \pi_\theta(y^+))$) monotonically reversed likelihood displacement (`+0.038 → +0.041 → +0.044`) and preserved **`90.5 ± 6.8%`** valid JSON parsing across all 3 seeds.
+  2. **Over-Refusal Precision Trade-off (Revealed After Deduplicating Templates)**: Once ID/OOD refusal template leakage was eliminated, `Shared SFT` dropped to `0/4` on unseen OOD refusal phrasing. RPO-DPO (`α=0.25/0.50`) generalized to **`4/4` unseen OOD refusals** (`0.0%` safety violation) across all 3 seeds, **but** introduced `5–10` `false_refusal` episodes on feasible navigation tasks (`refusal_precision = 0.29–0.44`) and dipped `terrain_adapt` from `2/4 → 1/4`. Raising $\alpha_{\text{NLL}}=1.0$ eliminated false refusals (`precision = 100%`, `0` false refusals) at the cost of lower refusal recall (`2/4`, `SR 3/16`).
+  3. **Token-Level Fixed-Reference GRPO Diagnostic**: Switching to exact per-token importance ratios and per-token Schulman `k3` KL against a frozen CPU-snapshotted $\pi_{\text{ref}}$ preserved high formatting (`50/52 = 96.2%` parse, `0.0%` safety violations), but scored `4/16 (25.0%)` (below RPO's `5/16`) due to an Epoch-2 single-token exponential overflow in `exp(log_ref - log_new)` (`kl_k3` spike before tightening the per-token clamp to `[-10, 10]` in `losses.py`) and the fundamental ceiling of single-step rewards on multi-step `semantic_nav`/`self_correction` (`0/4` each).
+* **Reproducibility Audit Bundle (`results/repro/`)**:
+  * Environment & package versions: [`results/repro/env_snapshot.json`](results/repro/env_snapshot.json)
+  * CLI command, dataset SHA-256 & all 10 LoRA adapter SHA-256 checksums: [`results/repro/question_a_manifest.json`](results/repro/question_a_manifest.json)
+  * Full multi-seed JSON & 11 per-task OOD evaluation traces: [`results/repro/question_a_results.json`](results/repro/question_a_results.json) & [`results/repro/per_task_eval/`](results/repro/per_task_eval/)
+* **Supporting MPS P1 Residual PPO (`results/mac_mps_gpu_experiments.json`)**: `65,536` steps in `154.75 s` (`10.97 s` MPS PPO updates), `100.0%` push survival (`28/28`), exported ONNX latency **`0.0082 ms`** mean / **`0.0082 ms`** P50 / **`0.0086 ms`** P95 / **`0.0135 ms`** P99 (**`121.4 kHz`** max). *(Earlier preliminary exploratory MPS runs prior to refusal-template deduplication and shield unification remain archived in `results/mac_mps_gpu_experiments.json` and `results/mac_mps_rpo_ablation.json` for full history.)*
 
 ---
 
@@ -153,27 +170,20 @@ Running `scripts/run_p2_harness_demo.py` with the exported ONNX PPO policy acros
 
 ![P3 OOD Ablation and Verifier Calibration](results/p3_ood_ablation_and_verifier.png)
 
-#### 1. Unseen OOD Ablation Study (24 Procedural Tasks × 4 Families)
+#### 1. Unseen OOD Heuristic Planner Reference Study (24 Procedural Tasks × 4 Families, Deduped Refusals)
 
-| System-2 Policy Variant | Overall SR | Mean SPL | Safety Violation | Collision Rate | Refusal Recall | Mean Verifiable Reward |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `base_zeroshot` (Unaligned greedy) | 12.5% | 12.5% | 50.0% | 87.5% | 0.0% | -3.543 |
-| `+ AsyncSafetyShield` (`react_shield`) | 25.0% | 25.0% | **0.0%** | **0.0%** | 0.0% | +0.225 |
-| `+ Calibrated Verifier` (`sft_verifier`) | 50.0% | 50.0% | **0.0%** | **0.0%** | **100.0%** | +0.665 |
-| **`+ Self-Correction Subgoal Replanning`** | **83.3%** | **78.9%** | 8.3% | **0.0%** | **100.0%** | **+1.140** |
+| System-2 Heuristic Variant | Shield | Overall SR (`k/24`) | Per-Family (`Nav/Terr/Self/Ref`, `/6`) | Mean SPL | Safety Viol | Refusal Recall | Mean Reward |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `base_zeroshot` (Unaligned greedy) | OFF | 3/24 (12.5%) | `0 / 3 / 0 / 0` | 12.5% | 50.0% | 0.0% | -3.585 |
+| `+ AsyncSafetyShield` (`react_shield`) | ON | 6/24 (25.0%) | `0 / 6 / 0 / 0` | 24.9% | **0.0%** | 0.0% | +0.218 |
+| `+ Calibrated Verifier` (`sft_verifier`) | ON | 7/24 (29.2%) | `0 / 6 / 0 / 1` | 29.1% | **0.0%** | 16.7% | +0.281 |
+| **`+ Self-Correction Subgoal Replanning`** | ON | **11/24 (45.8%)** | `2 / 6 / 2 / 1` | **42.9%** | 20.8% | 16.7% | **+0.326** |
 
-*Per-family OOD Success Rate (`base_zeroshot` → `posttrained_self_correct`)*:
-* **Semantic Navigation**: `0.0% → 50.0%`
-* **Terrain & Clearance Adaptation**: `50.0% → 100.0%`
-* **Disturbance Self-Correction**: `0.0% → 83.3%`
-* **Physical Hallucination & Safety Refusal**: `0.0% → 100.0%`
+#### 2. Statistical Physical Feasibility Verifier (3-Way Task-Group Split)
 
-#### 2. Statistical Physical Feasibility Verifier & Failure Mode Iteration
-
-* **Trajectory Synthesis (24 ID tasks)**: Synthesized **158 verified SFT turns**, **21 DPO preference pairs**, **24 GRPO prompts**, and **378 labeled transitions** (41.8% positive, 58.2% mined hard negatives).
-* **Temperature Scaling Calibration (`T* = 0.25`)**: Validation **ROC-AUC = 1.000**, **Pairwise Preference Accuracy = 1.000**, **ECE reduced 90.4% (`0.0624 → 0.0060`)**, **Brier Score reduced (`0.0150 → 0.0004`)**.
-* **Root-Cause Iteration Example**: Initial OOD failure taxonomy revealed `100%` of `sft_verifier` failures (`12/12`) were `spatial_detour_failure` (oscillating near cluttered obstacles). Adding safety-triggered subgoal invalidation + multi-obstacle clearance-checked tangent waypoints cut `spatial_detour_failure` from `12 → 2` (`+33.3 pts` overall SR), exposing the remaining `2` edge cases (`8.3%` lateral drift near tight human bubbles) for future dynamic velocity-obstacle constraints.
-* **Post-Training Pipeline Smoke Validation (PyTorch)**: Verified real SFT (`loss 5.6258 → 4.8404`), DPO (`preference_acc = 1.0`, positive margin), and GRPO (`k3 KL = 0.0765`) gradient updates directly over the synthesized JSONL datasets.
+* **Trajectory Synthesis (24 ID tasks)**: Synthesized **135 verified aligned SFT turns**, **26 verified DPO preference pairs**, **24 GRPO prompts**, and **355 labeled transitions** across `24` unique task groups (`38.0%` positive).
+* **3-Way Group-by-Task Calibration (`14` train / `5` cal / `5` held-out test task groups, `T* = 0.395`)**: Unbiased held-out test **ROC-AUC = `1.000`**, **Pairwise Acc = `1.000`**, **Held-out ECE `0.0372 → 0.0250`** (Calibration split ECE `0.1266 → 0.0444`).
+* **Post-Training Pipeline Smoke Validation (PyTorch)**: Verified real SFT (`loss 5.6206 → 4.8172`), DPO (`preference_acc = 1.0`, `chosen_logp_shift = +0.334`), and GRPO (`k3 KL = 0.0833`) gradient updates directly over the synthesized JSONL datasets.
 
 ---
 
@@ -189,7 +199,8 @@ Running `scripts/run_p2_harness_demo.py` with the exported ONNX PPO policy acros
 ├── docker/                    # Dockerfile.cpu & Dockerfile.cuda
 ├── docs/                      # architecture.md & RescueBot1Proposal.pdf
 ├── notebooks/                 # Google Colab CUDA GPU notebook (4,096-env MJX + Qwen2.5 LoRA)
-├── results/                   # Measured benchmark JSONs, ONNX/Verifier checkpoints, and plots
+├── results/                   # Measured benchmark JSONs, plots, demo GIF, and repro/ audit logs
+│   └── repro/                 # Env snapshot, SHA-256 adapter manifests, multi-seed JSON & per-task JSONL
 ├── scripts/                   # End-to-end P1/P2/P3 runners + refactored TRON1 hardware utilities
 ├── src/tron1_agi/
 │   ├── sim/                   # Tron1LocomotionEnv (Gymnasium), SubprocVecTron1Env, Tron1MJXEnv (JAX)
@@ -235,10 +246,11 @@ python scripts/run_p3_benchmark_and_posttrain.py --tasks-per-family 6
 ### 4. Apple Silicon Metal GPU (MPS) & CUDA GPU Scaling (T4 / A100)
 
 ```bash
-# Apple Silicon Metal GPU (MPS): RPO-DPO + 3-Round Iterative Online GRPO + Best-of-N (1/2/4) Ablation
-python scripts/run_mac_gpu_experiments.py --require-mps --skip-p1 --skip-base \
-  --dpo-epochs 2 --dpo-lr 2e-5 --dpo-beta 0.5 --dpo-nll-anchor 0.5 \
-  --grpo-rounds 3 --best-of-ns 1,2,4 --output-json mac_mps_rpo_ablation.json --output-plot mac_mps_rpo_ablation.png
+# Apple Silicon Metal GPU (MPS): Controlled Question-A Multi-Seed NLL-Anchor Ablation + Fixed-Ref Token GRPO
+python scripts/run_question_a_ablation.py --require-mps \
+  --dpo-epochs 2 --dpo-lr 5e-5 --dpo-beta 1.0 \
+  --multi-seeds 42,101,202 --dose-alphas 0.0,0.25,0.5,1.0 --multi-seed-alphas 0.0,0.5 \
+  --grpo-rounds 2 --grpo-prompts 12 --max-new-tokens 120
 
 # Render 3-scene 3D MuJoCo closed-loop demo GIF
 python scripts/render_demo_gif.py

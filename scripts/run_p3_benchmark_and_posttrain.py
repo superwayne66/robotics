@@ -117,9 +117,16 @@ def main() -> None:
         f"GRPO={synth_res['num_grpo_prompts']}, Verifier transitions={synth_res['verifier_samples']}"
     )
 
-    print("[P3] Step 2: Training & temperature-calibrating PhysicalFeasibilityVerifier...")
+    print("[P3] Step 2: Training & temperature-calibrating PhysicalFeasibilityVerifier (3-way task-group split)...")
     verifier = PhysicalFeasibilityVerifier()
-    v_metrics = verifier.fit(synth_res["verifier_X"], synth_res["verifier_y"], val_fraction=0.25, seed=42)
+    v_metrics = verifier.fit(
+        synth_res["verifier_X"],
+        synth_res["verifier_y"],
+        groups=synth_res["verifier_groups"],
+        cal_fraction=0.20,
+        test_fraction=0.20,
+        seed=42,
+    )
     verifier_path = out_dir / "checkpoints" / "physical_verifier.json"
     verifier.save(verifier_path)
     print("[P3] Verifier metrics:", v_metrics.to_dict())
@@ -161,7 +168,7 @@ def main() -> None:
         backend.close()
 
     summary = {
-        "synthesis": {k: v for k, v in synth_res.items() if k not in ("verifier_X", "verifier_y")},
+        "synthesis": {k: v for k, v in synth_res.items() if k not in ("verifier_X", "verifier_y", "verifier_groups", "paths")},
         "verifier_calibration": v_metrics.to_dict(),
         "post_training_smoke": smoke_res,
         "ood_ablation": ablation_results,
