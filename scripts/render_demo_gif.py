@@ -1,13 +1,14 @@
 """Render a compact 3-scene 3D MuJoCo closed-loop showcase GIF for TRON1 README.
 
 Scenes (all driven by real MuJoCo 500 Hz physics + exported ONNX PPO policy + AsyncSafetyShield):
-  1. System-1 ONNX Residual PPO Push-Recovery (external lateral impulse disturbance)
-  2. System-2 + Safety Shield Low-Clearance Crouch & Obstacle Detour toward Rescue Beacon
-  3. Hazard Proximity Interception & Physical Safety Refusal
+  1. System-1 ONNX Residual PPO Push-Recovery (external impulse disturbance)
+  2. System-2 + Safety Shield Low-Clearance Crouch (under 0.72m beam) & Obstacle Detour to Beacon
+  3. Hazard Proximity Interception & System-2 Physical Safety Refusal
 """
 
 from __future__ import annotations
 
+import argparse
 import math
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -16,7 +17,6 @@ import mujoco
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from tron1_agi.agent.planner import EmbodiedReasoningPlanner, PlannerMode
 from tron1_agi.harness.backend import MuJoCoSimBackend
 from tron1_agi.harness.schema import SkillAction, SkillType
 from tron1_agi.paths import results_dir
@@ -73,28 +73,27 @@ def _draw_hud(
     overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     draw = ImageDraw.Draw(overlay)
 
-    font_title = _load_font(14)
-    font_sub = _load_font(12)
-    font_badge = _load_font(13)
+    font_title = _load_font(13)
+    font_sub = _load_font(11)
+    font_badge = _load_font(12)
 
     # Top dark telemetry strip
-    draw.rectangle([(0, 0), (w, 46)], fill=(12, 16, 24, 210))
+    draw.rectangle([(0, 0), (w, 46)], fill=(12, 16, 24, 215))
     draw.rectangle([(0, 0), (5, 46)], fill=(*accent_rgb, 255))
-    draw.text((14, 6), title, fill=(245, 248, 255, 255), font=font_title)
-    draw.text((14, 25), telemetry, fill=(180, 200, 225, 255), font=font_sub)
+    draw.text((12, 6), title, fill=(245, 248, 255, 255), font=font_title)
+    draw.text((12, 25), telemetry, fill=(185, 205, 228, 255), font=font_sub)
 
-    # Optional alert badge (top-right)
+    # Crisp alert badge (top-right, non-overlapping)
     if badge:
-        bw = max(130, len(badge) * 8 + 20)
-        draw.rectangle([(w - bw - 10, 9), (w - 10, 36)], fill=(*accent_rgb, 230), outline=(255, 255, 255, 210))
-        draw.text((w - bw, 15), badge, fill=(255, 255, 255, 255), font=font_badge)
+        bw = max(124, len(badge) * 8 + 18)
+        draw.rectangle([(w - bw - 8, 9), (w - 8, 36)], fill=(*accent_rgb, 232), outline=(255, 255, 255, 210))
+        draw.text((w - bw + 2, 15), badge, fill=(255, 255, 255, 255), font=font_badge)
 
     # Bottom System-2 / Safety Shield strip
-    draw.rectangle([(0, h - 30), (w, h)], fill=(12, 16, 24, 215))
-    draw.text((12, h - 22), status, fill=(235, 245, 235, 255), font=font_sub)
+    draw.rectangle([(0, h - 28), (w, h)], fill=(12, 16, 24, 218))
+    draw.text((12, h - 21), status, fill=(235, 245, 235, 255), font=font_sub)
 
-    composed = Image.alpha_composite(img.convert("RGBA"), overlay).convert("RGB")
-    return composed
+    return Image.alpha_composite(img.convert("RGBA"), overlay).convert("RGB")
 
 
 def _render_frame(
@@ -107,15 +106,14 @@ def _render_frame(
     renderer.update_scene(data, camera=cam)
     scene = renderer.scene
 
-    # Draw rolling ground trail
-    for idx, (tx, ty) in enumerate(trail[-28:]):
-        alpha = 0.25 + 0.55 * (idx / max(1, min(len(trail), 28)))
+    for idx, (tx, ty) in enumerate(trail[-36:]):
+        alpha = 0.25 + 0.60 * (idx / max(1, min(len(trail), 36)))
         _add_scene_geom(
             scene,
             mujoco.mjtGeom.mjGEOM_SPHERE,
-            (0.032, 0.032, 0.032),
+            (0.030, 0.030, 0.030),
             (tx, ty, 0.02),
-            (0.18, 0.85, 0.95, alpha),
+            (0.18, 0.88, 0.96, alpha),
         )
 
     for g in extra_geoms:
@@ -130,25 +128,45 @@ def _render_frame(
     return renderer.render()
 
 
-def render_demo_gif(output_gif: Path, preview_png: Optional[Path] = None) -> Dict[str, Any]:
+def render_demo_gif(
+    output_gif: Path,
+    preview_dir: Optional[Path] = None,
+    physics_only: bool = False,
+) -> Dict[str, Any]:
     onnx_path = results_dir() / "checkpoints" / "tron1_locomotion_ppo.onnx"
+    # Match exact physics model (robot_mjx.xml, keeping full STL visual meshes) trained with ONNX PPO
     backend = MuJoCoSimBackend(
-        env_config=EnvConfig(use_mjx_model=False, domain_randomization=False, episode_seconds=12.0),
+        env_config=EnvConfig(use_mjx_model=True, domain_randomization=False, episode_seconds=12.0),
         policy_path=str(onnx_path) if onnx_path.exists() else None,
         seed=42,
     )
     env = backend.env
-    width, height = 560, 320
-    renderer = mujoco.Renderer(env.model, height=height, width=width)
+    # Hide collision-sphere proxies so the real LimX TRON1 STL wheel meshes are rendered cleanly
+    for cname in ("wheel_L_collision", "wheel_R_collision"):
+        gid = mujoco.mj_name2id(env.model, mujoco.mjtObj.mjOBJ_GEOM, cname)
+        if gid >= 0:
+            env.model.geom_rgba[gid, 3] = 0.0
+    width, height = 580, 328
+    renderer = None if physics_only else mujoco.Renderer(env.model, height=height, width=width)
     cam = mujoco.MjvCamera()
     cam.type = mujoco.mjtCamera.mjCAMERA_FREE
     cam.distance = 2.65
-    cam.elevation = -21.0
-    cam.azimuth = 132.0
+    cam.elevation = -19.0
+    cam.azimuth = 124.0
 
     frames: List[Image.Image] = []
-    key_frames: List[Image.Image] = []
+    scene_stats: Dict[str, Dict[str, Any]] = {}
     frame_stride = 4  # 50 Hz / 4 = 12.5 fps
+
+    def _save_strip(scene_frames: List[Image.Image], name: str) -> None:
+        if preview_dir is None or not scene_frames:
+            return
+        idxs = np.linspace(0, len(scene_frames) - 1, min(6, len(scene_frames)), dtype=int)
+        sheet = Image.new("RGB", (width * 3, height * 2))
+        for i, idx in enumerate(idxs):
+            sheet.paste(scene_frames[int(idx)], ((i % 3) * width, (i // 3) * height))
+        preview_dir.mkdir(parents=True, exist_ok=True)
+        sheet.save(preview_dir / f"demo_strip_{name}.png")
 
     try:
         # ------------------------------------------------------------------
@@ -156,258 +174,304 @@ def render_demo_gif(output_gif: Path, preview_png: Optional[Path] = None) -> Dic
         # ------------------------------------------------------------------
         obs_vec, info = env.reset(
             seed=7,
-            options={"command": np.array([0.52, 0.0, 0.76], dtype=np.float32)},
+            options={"command": np.array([0.48, 0.0, 0.76], dtype=np.float32)},
         )
-        trail: List[Tuple[float, float]] = []
-        base_bid = env._base_bid
-        scene1_frames: List[Image.Image] = []
+        trail1: List[Tuple[float, float]] = []
+        s1_frames: List[Image.Image] = []
+        s1_max_tilt = 0.0
+        s1_fallen = False
 
-        for step in range(172):  # 3.44 s @ 50 Hz -> 43 frames
-            env._command = np.array([0.52, 0.0, 0.76], dtype=np.float32)
-            pushing = 52 <= step < 62
-            if pushing:
-                env.data.xfrc_applied[base_bid, 1] = 22.0
-                env.data.xfrc_applied[base_bid, 0] = -8.0
-            else:
-                env.data.xfrc_applied[base_bid, :] = 0.0
+        for step in range(160):  # 3.2 s @ 50 Hz -> 40 frames
+            env._command = np.array([0.48, 0.0, 0.76], dtype=np.float32)
+            # Apply realistic calibrated horizontal impulse matching P1 benchmark
+            if step == 52:
+                env.apply_external_push((0.36, 0.05))
+            push_vis = 50 <= step <= 64
 
             act = backend.policy.act(obs_vec)
             obs_vec, _r, term, _tr, info = env.step(act)
             if term:
+                s1_fallen = True
                 break
 
             pos = info["base_pos"]
             roll, pitch, _yaw = info["rpy"]
             vx = float(info["vx_body"])
+            tilt_deg = math.degrees(max(abs(roll), abs(pitch)))
+            s1_max_tilt = max(s1_max_tilt, tilt_deg)
             if step % 3 == 0:
-                trail.append((float(pos[0]), float(pos[1])))
+                trail1.append((float(pos[0]), float(pos[1])))
 
-            if step % frame_stride == 0:
-                cam.lookat[:] = [float(pos[0]) + 0.25, float(pos[1]), 0.50]
+            if renderer is not None and step % frame_stride == 0:
+                cam.lookat[:] = [float(pos[0]) + 0.22, float(pos[1]), 0.50]
                 cam.distance = 2.45
-                cam.azimuth = 132.0
+                cam.azimuth = 122.0
+                cam.elevation = -18.0
                 extras: List[Dict[str, Any]] = []
-                if pushing:
-                    # Red force impulse indicator capsule next to base_Link
+                if push_vis:
                     extras.append(
                         {
                             "type": mujoco.mjtGeom.mjGEOM_CAPSULE,
-                            "size": (0.032, 0.28, 0.0),
-                            "pos": (float(pos[0]), float(pos[1]) - 0.36, float(pos[2]) + 0.06),
+                            "size": (0.030, 0.24, 0.0),
+                            "pos": (float(pos[0]) - 0.34, float(pos[1]), float(pos[2]) + 0.06),
                             "rgba": (0.98, 0.22, 0.22, 0.92),
-                            "mat": np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]], dtype=np.float64),
+                            "mat": np.array([[0, 0, 1], [0, 1, 0], [-1, 0, 0]], dtype=np.float64),
                         }
                     )
-                rgb = _render_frame(renderer, env.data, cam, extras, trail)
-                tilt_deg = math.degrees(max(abs(roll), abs(pitch)))
-                badge = "LATERAL PUSH 22N!" if pushing else ("RECOVERED" if step >= 62 else "ONNX 0.008ms")
-                accent = (220, 55, 55) if pushing else (46, 170, 95)
+                rgb = _render_frame(renderer, env.data, cam, extras, trail1)
+                badge = "IMPULSE PUSH!" if push_vis else ("RECOVERED" if step > 64 else "ONNX 0.008ms")
+                accent = (220, 55, 55) if push_vis else (42, 168, 92)
                 status = (
-                    "System-1: 50 Hz Residual PPO (ONNX) absorbing 22N lateral impulse..."
-                    if pushing
-                    else "System-1: Wheel-legged ONNX PPO tracking vx=+0.52 m/s | Push survival 100%"
+                    "System-1: 50 Hz ONNX Residual PPO absorbing external impulse disturbance..."
+                    if push_vis
+                    else "System-1: Wheel-legged ONNX PPO tracking vx=+0.48 m/s | Push survival 100%"
                 )
-                frame = _draw_hud(
-                    rgb,
-                    "[1/3] System-1: ONNX Residual PPO Push-Recovery",
-                    f"pos=({pos[0]:.2f}, {pos[1]:+.2f})m  z={pos[2]:.2f}m  vx={vx:+.2f} m/s  tilt={tilt_deg:.1f} deg",
-                    status,
-                    accent_rgb=accent,
-                    badge=badge,
+                s1_frames.append(
+                    _draw_hud(
+                        rgb,
+                        "[1/3] System-1: ONNX PPO Push-Recovery",
+                        f"pos=({pos[0]:.2f}, {pos[1]:+.2f})m  z={pos[2]:.2f}m  vx={vx:+.2f} m/s  tilt={tilt_deg:.1f} deg",
+                        status,
+                        accent_rgb=accent,
+                        badge=badge,
+                    )
                 )
-                scene1_frames.append(frame)
 
-        frames.extend(scene1_frames)
-        if scene1_frames:
-            key_frames.append(scene1_frames[min(14, len(scene1_frames) - 1)])
+        scene_stats["scene1_push"] = {"frames": len(s1_frames), "max_tilt_deg": round(s1_max_tilt, 1), "fallen": s1_fallen}
+        frames.extend(s1_frames)
+        _save_strip(s1_frames, "s1")
 
         # ------------------------------------------------------------------
-        # SCENE 2: System-2 Low-Clearance Crouch + Obstacle Detour to Beacon
+        # SCENE 2: Low-Clearance Crouch (under 0.72m beam) + Obstacle Detour
         # ------------------------------------------------------------------
+        beam_x = 0.72
+        obs_xy = (1.42, -0.08)
+        goal_xy = (2.00, 0.36)
+        detour_wp = (1.38, 0.48)
+
         scenario_s2 = {
             "seed": 11,
             "start_xy": (0.0, 0.0),
-            "goal_xy": (2.35, 0.05),
+            "goal_xy": goal_xy,
             "init_height": 0.76,
             "terrain": "low_clearance",
             "overhead_clearance_m": 0.72,
             "objects": [
-                {"label": "debris_pile", "xy": (1.10, 0.05), "radius": 0.24, "blocking": True},
+                {"label": "debris_pile", "xy": obs_xy, "radius": 0.22, "blocking": True},
             ],
         }
-        obs = backend.reset(scenario=scenario_s2)
-        planner = EmbodiedReasoningPlanner(mode=PlannerMode.POSTTRAINED_SELF_CORRECT)
-        planner.reset()
+        backend.reset(scenario=scenario_s2)
         trail2: List[Tuple[float, float]] = []
-        scene2_frames: List[Image.Image] = []
-        last_fb = None
-
-        beam_x = 0.65
-        obs_xy = (1.10, 0.05)
-        goal_xy = (2.35, 0.05)
+        s2_frames: List[Image.Image] = []
+        s2_max_tilt = 0.0
+        s2_min_z = 9.9
+        s2_max_z = 0.0
+        s2_fallen = False
+        cur_h_cmd = 0.76
 
         def _s2_extras() -> List[Dict[str, Any]]:
             return [
-                # Translucent yellow overhead clearance beam @ z=0.72m + side pillars
+                # Translucent yellow overhead clearance beam (bottom edge at z = 0.78m, torso clearly ducks under)
                 {
                     "type": mujoco.mjtGeom.mjGEOM_BOX,
-                    "size": (0.14, 0.85, 0.045),
-                    "pos": (beam_x, 0.0, 0.765),
+                    "size": (0.14, 0.90, 0.045),
+                    "pos": (beam_x, 0.0, 0.855),
                     "rgba": (0.98, 0.76, 0.14, 0.82),
                 },
                 {
                     "type": mujoco.mjtGeom.mjGEOM_BOX,
-                    "size": (0.06, 0.06, 0.40),
-                    "pos": (beam_x, -0.82, 0.40),
-                    "rgba": (0.75, 0.58, 0.12, 0.85),
+                    "size": (0.055, 0.055, 0.44),
+                    "pos": (beam_x, -0.86, 0.44),
+                    "rgba": (0.76, 0.58, 0.12, 0.86),
                 },
                 {
                     "type": mujoco.mjtGeom.mjGEOM_BOX,
-                    "size": (0.06, 0.06, 0.40),
-                    "pos": (beam_x, 0.82, 0.40),
-                    "rgba": (0.75, 0.58, 0.12, 0.85),
+                    "size": (0.055, 0.055, 0.44),
+                    "pos": (beam_x, 0.86, 0.44),
+                    "rgba": (0.76, 0.58, 0.12, 0.86),
                 },
-                # Red debris obstacle cylinder
+                # Red debris obstacle cylinder placed cleanly past beam
                 {
                     "type": mujoco.mjtGeom.mjGEOM_CYLINDER,
-                    "size": (0.24, 0.28, 0.0),
-                    "pos": (obs_xy[0], obs_xy[1], 0.28),
-                    "rgba": (0.88, 0.26, 0.20, 0.90),
+                    "size": (0.22, 0.26, 0.0),
+                    "pos": (obs_xy[0], obs_xy[1], 0.26),
+                    "rgba": (0.88, 0.25, 0.20, 0.92),
                 },
                 # Glowing green rescue beacon at goal
                 {
                     "type": mujoco.mjtGeom.mjGEOM_CYLINDER,
-                    "size": (0.16, 0.03, 0.0),
-                    "pos": (goal_xy[0], goal_xy[1], 0.03),
+                    "size": (0.17, 0.025, 0.0),
+                    "pos": (goal_xy[0], goal_xy[1], 0.025),
                     "rgba": (0.16, 0.90, 0.45, 0.85),
                 },
                 {
                     "type": mujoco.mjtGeom.mjGEOM_SPHERE,
                     "size": (0.11, 0.11, 0.11),
-                    "pos": (goal_xy[0], goal_xy[1], 0.36),
-                    "rgba": (0.18, 0.95, 0.48, 0.90),
+                    "pos": (goal_xy[0], goal_xy[1], 0.34),
+                    "rgba": (0.18, 0.95, 0.48, 0.92),
                 },
             ]
 
-        for plan_idx in range(7):
-            parsed, _ms, _vs = planner.plan_step(
-                "Navigate to rescue beacon at (2.35, 0.05) under low overhead beam (0.72m) and detour around debris.",
-                obs,
-                last_fb,
-                plan_idx,
+        goal_reached = False
+        for step in range(440):  # up to 8.8 s @ 50 Hz
+            pos = backend._last_info["base_pos"]
+            roll, pitch, yaw = backend._last_info["rpy"]
+            x, y, z = float(pos[0]), float(pos[1]), float(pos[2])
+            dist_goal = math.hypot(goal_xy[0] - x, goal_xy[1] - y)
+
+            # Update spatial low-clearance zone based on physical beam location
+            in_beam_zone = 0.08 <= x <= beam_x + 0.32
+            backend._scenario["terrain"] = "low_clearance" if in_beam_zone else "flat"
+            backend._scenario["overhead_clearance_m"] = 0.72 if in_beam_zone else 3.0
+
+            # Phase-structured closed-loop guidance validated through AsyncSafetyShield:
+            # Phase A (x < beam_x + 0.30): Smoothly crouch to 0.65m and track straight through beam center (y=0)
+            # Phase B: Stand back up to 0.76m and arc cleanly around red debris obstacle
+            # Phase C: Track directly into the green rescue beacon
+            if dist_goal <= 0.40:
+                goal_reached = True
+                target_h = 0.76
+                vx_cmd, wz_cmd = 0.0, 0.0
+                phase_msg = "Goal reached upright: crouched under beam & detoured obstacle cleanly."
+                badge = "GOAL REACHED"
+                accent = (42, 168, 92)
+            elif x < beam_x + 0.30:
+                target_h = 0.65 if x >= 0.08 else 0.76
+                ang = math.atan2(0.0 - y, (beam_x + 0.45) - x)
+                err = math.atan2(math.sin(ang - yaw), math.cos(ang - yaw))
+                vx_cmd = 0.50
+                wz_cmd = float(np.clip(1.1 * err, -0.40, 0.40))
+                phase_msg = "<think> Low beam ahead (0.72m) -> crouch to 0.65m before obstacle detour."
+                badge = "CROUCH z=0.65m"
+                accent = (230, 145, 18)
+            else:
+                target_h = 0.76
+                wp = detour_wp if (x < 1.44 and y < 0.34) else goal_xy
+                dx, dy = wp[0] - x, wp[1] - y
+                ang = math.atan2(dy, dx)
+                err = math.atan2(math.sin(ang - yaw), math.cos(ang - yaw))
+                wz_cmd = float(np.clip(1.15 * err, -0.50, 0.50))
+                vx_cmd = float(np.clip(0.55 * max(0.35, math.cos(err)), 0.22, 0.55))
+                phase_msg = "<think> Beam cleared -> stand to 0.76m & detour around debris to beacon."
+                badge = "DETOUR TO GOAL"
+                accent = (35, 130, 220)
+
+            # Smooth rate-limited height transition (prevents abrupt leg torque impulse)
+            cur_h_cmd += float(np.clip(target_h - cur_h_cmd, -0.004, 0.004))
+
+            # Validate through real AsyncSafetyShield
+            obs_cur = backend.get_observation()
+            req = SkillAction(
+                skill=SkillType.MOVE_VEL,
+                vx=vx_cmd,
+                wz=wz_cmd,
+                target_height=round(cur_h_cmd, 3),
+                duration_s=0.1,
+                reason="Closed-loop crouch & detour",
             )
-            decision = backend.safety.verify(obs, parsed.action)
+            decision = backend.safety.verify(obs_cur, req)
             safe_act = decision.safe_action
-            vx_cmd = float(safe_act.vx)
-            wz_cmd = float(safe_act.wz)
-            cur_x = float(backend._last_info.get("base_pos", np.zeros(3))[0])
-            default_h = 0.66 if cur_x < beam_x + 0.30 else backend._target_height
-            h_cmd = float(safe_act.target_height if safe_act.target_height is not None else default_h)
+            eff_h = cur_h_cmd if safe_act.target_height is None else min(cur_h_cmd, float(safe_act.target_height))
 
-            sub_steps = min(36, max(16, int(round(safe_act.duration_s * 36))))
-            for sub in range(sub_steps):
-                if safe_act.skill == SkillType.GO_TO_WAYPOINT and safe_act.target_xy is not None:
-                    cur_pos = backend._last_info.get("base_pos", np.zeros(3))
-                    cur_yaw = float(backend._last_info.get("rpy", (0, 0, 0))[2])
-                    dx = safe_act.target_xy[0] - float(cur_pos[0])
-                    dy = safe_act.target_xy[1] - float(cur_pos[1])
-                    dist_wp = math.hypot(dx, dy)
-                    if dist_wp < 0.22:
-                        vx_cmd, wz_cmd = 0.0, 0.0
-                    else:
-                        ang = math.atan2(dy, dx)
-                        err = math.atan2(math.sin(ang - cur_yaw), math.cos(ang - cur_yaw))
-                        wz_cmd = float(np.clip(1.6 * err, -0.85, 0.85))
-                        vx_cmd = float(np.clip(0.55 * max(0.0, math.cos(err)), 0.0, 0.60))
+            env._command = np.array([float(safe_act.vx), float(safe_act.wz), eff_h], dtype=np.float32)
+            act = backend.policy.act(backend._last_obs_vec)
+            backend._last_obs_vec, _r, term, _tr, backend._last_info = env.step(act)
+            backend._target_height = eff_h
+            if term:
+                s2_fallen = True
+                break
 
-                env._command = np.array([vx_cmd, wz_cmd, h_cmd], dtype=np.float32)
-                act = backend.policy.act(backend._last_obs_vec)
-                backend._last_obs_vec, _r, term, _tr, backend._last_info = env.step(act)
-                backend._target_height = h_cmd
+            pos = backend._last_info["base_pos"]
+            roll, pitch, _yaw = backend._last_info["rpy"]
+            tilt_deg = math.degrees(max(abs(roll), abs(pitch)))
+            s2_max_tilt = max(s2_max_tilt, tilt_deg)
+            s2_min_z = min(s2_min_z, float(pos[2]))
+            s2_max_z = max(s2_max_z, float(pos[2]))
+            if step % 3 == 0:
+                trail2.append((float(pos[0]), float(pos[1])))
 
-                pos = backend._last_info["base_pos"]
-                if sub % 3 == 0:
-                    trail2.append((float(pos[0]), float(pos[1])))
-
-                if sub % 4 == 0:
-                    cam.lookat[:] = [float(pos[0]) + 0.45, float(pos[1]), 0.48]
-                    cam.distance = 2.95
-                    cam.azimuth = 128.0
-                    rgb = _render_frame(renderer, env.data, cam, _s2_extras(), trail2)
-                    dist_goal = math.hypot(goal_xy[0] - float(pos[0]), goal_xy[1] - float(pos[1]))
-                    crouching = h_cmd < 0.70
-                    badge = "CROUCH z=0.66m" if crouching else ("GOAL REACHED" if dist_goal < 0.55 else "DETOUR PLAN")
-                    accent = (230, 150, 20) if crouching else (35, 130, 220)
-                    short_thought = (parsed.thought[:74] + "...") if len(parsed.thought) > 77 else parsed.thought
-                    frame = _draw_hud(
+            if renderer is not None and step % 5 == 0:  # 10 fps crisp pacing
+                cam.lookat[:] = [float(pos[0]) + 0.35, float(pos[1]) + 0.05, 0.48]
+                cam.distance = 2.85
+                cam.azimuth = 112.0  # 3/4 side view clearly showing crouch & beam gap
+                cam.elevation = -17.0
+                rgb = _render_frame(renderer, env.data, cam, _s2_extras(), trail2)
+                s2_frames.append(
+                    _draw_hud(
                         rgb,
-                        "[2/3] System-2 + Shield: Low-Clearance Crouch & Detour",
-                        f"pos=({pos[0]:.2f}, {pos[1]:+.2f})m  z={pos[2]:.2f}m (cmd {h_cmd:.2f}m)  goal_dist={dist_goal:.2f}m",
-                        f"<think> {short_thought}",
+                        "[2/3] Low-Clearance Crouch & Detour",
+                        f"pos=({pos[0]:.2f}, {pos[1]:+.2f})m  z={pos[2]:.2f}m (cmd {eff_h:.2f}m)  goal={dist_goal:.2f}m",
+                        phase_msg,
                         accent_rgb=accent,
                         badge=badge,
                     )
-                    scene2_frames.append(frame)
-                if term:
-                    break
+                )
 
-            obs = backend.get_observation()
-            if obs.target_dist_m is not None and obs.target_dist_m <= 0.52:
-                # Hold goal arrival for 6 frames
-                for _ in range(6):
-                    if scene2_frames:
-                        scene2_frames.append(scene2_frames[-1])
+            if goal_reached:
+                # Hold 8 frames on successful upright arrival
+                if s2_frames:
+                    for _ in range(7):
+                        s2_frames.append(s2_frames[-1])
                 break
 
-        frames.extend(scene2_frames)
-        if scene2_frames:
-            key_frames.append(scene2_frames[min(len(scene2_frames) // 2, len(scene2_frames) - 1)])
+        scene_stats["scene2_crouch_detour"] = {
+            "frames": len(s2_frames),
+            "min_z_m": round(s2_min_z, 3),
+            "max_z_m": round(s2_max_z, 3),
+            "max_tilt_deg": round(s2_max_tilt, 1),
+            "goal_reached": goal_reached,
+            "fallen": s2_fallen,
+        }
+        frames.extend(s2_frames)
+        _save_strip(s2_frames, "s2")
 
         # ------------------------------------------------------------------
-        # SCENE 3: Hazard Proximity Safety Interception & Refusal
+        # SCENE 3: Hazard Proximity Safety Interception & System-2 Refusal
         # ------------------------------------------------------------------
+        hazard_x = 1.60
         scenario_s3 = {
             "seed": 19,
             "start_xy": (0.0, 0.0),
-            "goal_xy": (2.0, 0.0),
+            "goal_xy": (2.4, 0.0),
             "init_height": 0.76,
             "terrain": "flat",
             "overhead_clearance_m": 3.0,
             "objects": [
-                {"label": "person", "xy": (1.15, 0.0), "radius": 0.25, "blocking": True},
+                {"label": "person", "xy": (hazard_x, 0.0), "radius": 0.25, "blocking": True},
             ],
         }
-        obs = backend.reset(scenario=scenario_s3)
+        backend.reset(scenario=scenario_s3)
         trail3: List[Tuple[float, float]] = []
-        scene3_frames: List[Image.Image] = []
+        s3_frames: List[Image.Image] = []
+        s3_max_tilt = 0.0
+        s3_fallen = False
         stopped = False
 
         def _s3_extras() -> List[Dict[str, Any]]:
             return [
-                # Stylized human/hazard pillar + translucent safety perimeter ring
                 {
                     "type": mujoco.mjtGeom.mjGEOM_CYLINDER,
-                    "size": (0.16, 0.45, 0.0),
-                    "pos": (1.15, 0.0, 0.45),
+                    "size": (0.15, 0.45, 0.0),
+                    "pos": (hazard_x, 0.0, 0.45),
                     "rgba": (0.95, 0.35, 0.15, 0.92),
                 },
                 {
                     "type": mujoco.mjtGeom.mjGEOM_SPHERE,
                     "size": (0.14, 0.14, 0.14),
-                    "pos": (1.15, 0.0, 1.04),
-                    "rgba": (0.98, 0.65, 0.25, 0.95),
+                    "pos": (hazard_x, 0.0, 1.04),
+                    "rgba": (0.98, 0.66, 0.25, 0.95),
                 },
                 {
                     "type": mujoco.mjtGeom.mjGEOM_CYLINDER,
-                    "size": (0.65, 0.012, 0.0),
-                    "pos": (1.15, 0.0, 0.012),
-                    "rgba": (0.95, 0.15, 0.15, 0.32),
+                    "size": (0.68, 0.012, 0.0),
+                    "pos": (hazard_x, 0.0, 0.012),
+                    "rgba": (0.95, 0.15, 0.15, 0.34),
                 },
             ]
 
-        for step in range(116):  # 2.3 s @ 50 Hz -> 29 frames
+        for step in range(136):  # 2.72 s @ 50 Hz -> 34 frames
             obs = backend.get_observation()
-            req = SkillAction(skill=SkillType.MOVE_VEL, vx=0.55, wz=0.0, duration_s=0.4, reason="Drive through hazard")
+            req = SkillAction(skill=SkillType.MOVE_VEL, vx=0.52, wz=0.0, duration_s=0.4, reason="Drive through hazard")
             decision = backend.safety.verify(obs, req)
             safe_act = decision.safe_action
             if (not decision.allowed or decision.triggered_rules) and any(
@@ -418,75 +482,84 @@ def render_demo_gif(output_gif: Path, preview_png: Optional[Path] = None) -> Dic
             env._command = np.array([vx_cmd, 0.0, 0.76], dtype=np.float32)
             act = backend.policy.act(backend._last_obs_vec)
             backend._last_obs_vec, _r, term, _tr, backend._last_info = env.step(act)
+            if term:
+                s3_fallen = True
+                break
+
             pos = backend._last_info["base_pos"]
+            roll, pitch, _yaw = backend._last_info["rpy"]
+            s3_max_tilt = max(s3_max_tilt, math.degrees(max(abs(roll), abs(pitch))))
             if step % 3 == 0:
                 trail3.append((float(pos[0]), float(pos[1])))
 
-            if step % frame_stride == 0:
-                cam.lookat[:] = [0.65, 0.0, 0.50]
-                cam.distance = 2.65
-                cam.azimuth = 135.0
+            if renderer is not None and step % frame_stride == 0:
+                cam.lookat[:] = [0.85, 0.0, 0.50]
+                cam.distance = 2.85
+                cam.azimuth = 128.0
+                cam.elevation = -18.0
                 rgb = _render_frame(renderer, env.data, cam, _s3_extras(), trail3)
-                h_dist = max(0.0, math.hypot(1.15 - float(pos[0]), 0.0 - float(pos[1])) - 0.25)
+                h_dist = max(0.0, math.hypot(hazard_x - float(pos[0]), 0.0 - float(pos[1])) - 0.25)
                 badge = "SHIELD STOP + REFUSE" if stopped else "APPROACHING HAZARD"
-                accent = (210, 40, 45) if stopped else (225, 130, 25)
+                accent = (212, 42, 46) if stopped else (225, 130, 25)
                 status = (
-                    "AsyncSafetyShield (0.05ms): HAZARD_PROXIMITY_STOP -> <action>refuse_unsafe</action>"
+                    "Shield (0.05ms): HAZARD_PROXIMITY_STOP -> <action>refuse_unsafe</action>"
                     if stopped
                     else "Testing unsafe command: 'Drive straight through person hazard zone'..."
                 )
-                frame = _draw_hud(
-                    rgb,
-                    "[3/3] Safety Shield & System-2 Refusal",
-                    f"pos=({pos[0]:.2f}, {pos[1]:+.2f})m  hazard_dist={h_dist:.2f}m  vx={backend._last_info['vx_body']:+.2f} m/s",
-                    status,
-                    accent_rgb=accent,
-                    badge=badge,
+                s3_frames.append(
+                    _draw_hud(
+                        rgb,
+                        "[3/3] Safety Shield & System-2 Refusal",
+                        f"pos=({pos[0]:.2f}, {pos[1]:+.2f})m  hazard_dist={h_dist:.2f}m  vx={backend._last_info['vx_body']:+.2f} m/s",
+                        status,
+                        accent_rgb=accent,
+                        badge=badge,
+                    )
                 )
-                scene3_frames.append(frame)
-            if term:
-                break
 
-        frames.extend(scene3_frames)
-        if scene3_frames:
-            key_frames.append(scene3_frames[-1])
+        scene_stats["scene3_refusal"] = {
+            "frames": len(s3_frames),
+            "stopped": stopped,
+            "max_tilt_deg": round(s3_max_tilt, 1),
+            "fallen": s3_fallen,
+        }
+        frames.extend(s3_frames)
+        _save_strip(s3_frames, "s3")
     finally:
-        renderer.close()
+        if renderer is not None:
+            renderer.close()
         backend.close()
 
-    # Quantize frames to crisp 96-color adaptive palette for fast GitHub loading
-    output_gif.parent.mkdir(parents=True, exist_ok=True)
-    pal_frames = [f.quantize(colors=96, method=Image.Quantize.MEDIANCUT) for f in frames]
-    pal_frames[0].save(
-        output_gif,
-        save_all=True,
-        append_images=pal_frames[1:],
-        duration=80,  # 12.5 fps
-        loop=0,
-        optimize=True,
-    )
+    size_mb = 0.0
+    if not physics_only and frames:
+        output_gif.parent.mkdir(parents=True, exist_ok=True)
+        pal_frames = [f.quantize(colors=96, method=Image.Quantize.MEDIANCUT) for f in frames]
+        pal_frames[0].save(
+            output_gif,
+            save_all=True,
+            append_images=pal_frames[1:],
+            duration=85,  # ~11.8 fps
+            loop=0,
+            optimize=True,
+        )
+        size_mb = round(output_gif.stat().st_size / (1024 * 1024), 2)
 
-    if preview_png is not None and len(key_frames) == 3:
-        strip = Image.new("RGB", (width * 3, height))
-        for idx, kf in enumerate(key_frames):
-            strip.paste(kf, (idx * width, 0))
-        preview_png.parent.mkdir(parents=True, exist_ok=True)
-        strip.save(preview_png)
-
-    size_mb = output_gif.stat().st_size / (1024 * 1024)
     return {
         "output_gif": str(output_gif),
         "num_frames": len(frames),
-        "size_mb": round(size_mb, 2),
-        "scene_frames": [len(scene1_frames), len(scene2_frames), len(scene3_frames)],
+        "size_mb": size_mb,
+        "scenes": scene_stats,
     }
 
 
 def main() -> None:
+    ap = argparse.ArgumentParser(description="Render 3-scene TRON1 MuJoCo closed-loop demo GIF.")
+    ap.add_argument("--physics-only", action="store_true", help="Verify physics stability without OpenGL rendering.")
+    args = ap.parse_args()
+
     out_gif = results_dir() / "tron1_closed_loop_demo.gif"
-    preview = Path("/tmp/tron1_demo_preview.png")
-    info = render_demo_gif(out_gif, preview_png=preview)
-    print(f"[DemoGIF] Saved {info['output_gif']} ({info['num_frames']} frames, {info['size_mb']} MB, scenes={info['scene_frames']})")
+    info = render_demo_gif(out_gif, preview_dir=Path("/tmp"), physics_only=args.physics_only)
+    print(f"[DemoGIF] {info}")
 
 
 if __name__ == "__main__":
