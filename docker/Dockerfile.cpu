@@ -23,6 +23,7 @@ COPY scripts ./scripts
 COPY tests ./tests
 
 RUN pip install --no-cache-dir --upgrade pip \
+    && pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch \
     && pip install --no-cache-dir -e ".[rl,dev]"
 
 CMD ["pytest"]
