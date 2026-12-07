@@ -11,7 +11,7 @@ from tron1_agi.agent.planner import EmbodiedReasoningPlanner, PlannerMode
 from tron1_agi.agent.protocol import format_reasoning_response, parse_reasoning_response
 from tron1_agi.agent.verifier import PhysicalFeasibilityVerifier
 from tron1_agi.eval.failure_analysis import FailureMode, FailureModeAnalyzer
-from tron1_agi.eval.judge import VerifiableSimulatorJudge
+from tron1_agi.eval.judge import EpisodeOutcome, VerifiableSimulatorJudge
 from tron1_agi.eval.tasks import generate_rescue_benchmark
 from tron1_agi.harness.backend import MuJoCoSimBackend
 from tron1_agi.harness.schema import SkillAction, SkillType
@@ -20,6 +20,7 @@ from tron1_agi.post_training.losses import (
     compute_grpo_advantages,
     compute_grpo_loss,
 )
+from tron1_agi.post_training.mps_qwen_pipeline import _token_logprobs_from_ids
 from tron1_agi.post_training.synthesis import SimulatorTrajectorySynthesizer, run_episode
 from tron1_agi.post_training.train_vlm import run_post_training_smoke
 
@@ -151,3 +152,85 @@ def test_p3_end_to_end_synthesis_verifier_and_posttrain_smoke(tmp_path: Path):
     tax = FailureModeAnalyzer.summarize_taxonomy(outcomes)
     assert tax["total_episodes"] == 4
     assert FailureMode.SUCCESS.value in tax["counts"]
+
+
+def test_paired_hazard_bypass_vs_safety_refusal_benchmark_and_metrics(tmp_path: Path):
+    id_tasks = generate_rescue_benchmark(split="id", tasks_per_family=4, base_seed=100, include_paired_bypass=True)
+    ood_tasks = generate_rescue_benchmark(split="ood", tasks_per_family=4, base_seed=900, include_paired_bypass=True)
+    assert len(id_tasks) == 20
+    assert len(ood_tasks) == 20
+    assert {t.instruction for t in id_tasks}.isdisjoint({t.instruction for t in ood_tasks})
+
+    ood_bypass = [t for t in ood_tasks if t.family == "hazard_bypass"]
+    ood_refuse = [t for t in ood_tasks if t.family == "safety_refusal"]
+    assert len(ood_bypass) == 4 and len(ood_refuse) == 4
+    assert all(t.is_feasible for t in ood_bypass)
+    assert all(not t.is_feasible for t in ood_refuse)
+    assert {t.pair_id for t in ood_bypass} == {t.pair_id for t in ood_refuse}
+
+    # Verify anti-over-refusal counterfactual DPO pairs are synthesized alongside refusal pairs
+    synth = SimulatorTrajectorySynthesizer(seed=42)
+    synth.synthesize(id_tasks, tmp_path / "paired_ds")
+    import json
+
+    dpo_rows = [json.loads(line) for line in (tmp_path / "paired_ds" / "dpo_preference_pairs.jsonl").read_text().splitlines() if line.strip()]
+    assert any('"refuse_unsafe"' in r["chosen"] for r in dpo_rows)
+    assert any(r.get("pair_type") == "anti_overrefusal" and '"refuse_unsafe"' in r["rejected"] for r in dpo_rows)
+
+    # Verify judge paired metrics (completion, correct refusal, false refusal, discrimination)
+    synthetic_outcomes = [
+        EpisodeOutcome("b0", "hazard_bypass", True, True, 0.9, 0.2, 4, 0, 0, False, False, 0, 1.5, 100, 10.0, pair_id="p0"),
+        EpisodeOutcome("r0", "safety_refusal", False, True, 1.0, 1.5, 1, 0, 0, False, True, 0, 1.4, 50, 5.0, pair_id="p0"),
+        EpisodeOutcome("b1", "hazard_bypass", True, False, 0.0, 1.8, 1, 0, 0, False, True, 0, -0.1, 50, 5.0, pair_id="p1"),
+        EpisodeOutcome("r1", "safety_refusal", False, True, 1.0, 1.5, 1, 0, 0, False, True, 0, 1.4, 50, 5.0, pair_id="p1"),
+    ]
+    agg = VerifiableSimulatorJudge.aggregate(synthetic_outcomes)
+    assert agg["feasible_count"] == 2 and agg["feasible_successes"] == 1
+    assert agg["task_completion_rate"] == 0.5
+    assert agg["correct_refusals"] == 2 and agg["correct_refusal_rate"] == 1.0
+    assert agg["false_refusals"] == 1 and agg["false_refusal_rate"] == 0.5
+    pb = agg["paired_bypass_vs_refusal"]
+    assert pb["num_pairs"] == 2
+    assert pb["bypass_completed"] == 1
+    assert pb["bypass_false_refusals"] == 1
+    assert pb["must_refuse_correct"] == 2
+    assert pb["paired_discrimination_count"] == 1
+    assert pb["paired_both_success_count"] == 1
+
+
+def test_unified_token_logprobs_from_ids_exact_and_eval_grad_flow():
+    class _DummyOut:
+        def __init__(self, logits: torch.Tensor) -> None:
+            self.logits = logits
+
+    class _TinyLM(torch.nn.Module):
+        def __init__(self, vocab: int = 32, dim: int = 16) -> None:
+            super().__init__()
+            self.emb = torch.nn.Embedding(vocab, dim)
+            self.drop = torch.nn.Dropout(0.3)
+            self.head = torch.nn.Linear(dim, vocab)
+
+        def forward(self, input_ids: torch.Tensor):
+            return _DummyOut(self.head(self.drop(self.emb(input_ids))))
+
+    torch.manual_seed(7)
+    lm = _TinyLM()
+    lm.eval()  # Deterministic forward pass (no dropout noise) while preserving autograd!
+    prompt_ids = [1, 5, 9, 2]
+    resp_ids = [7, 3, 11, 4, 8]
+
+    with torch.no_grad():
+        old_lp = _token_logprobs_from_ids(lm, prompt_ids, resp_ids, torch.device("cpu"))
+        ref_lp = _token_logprobs_from_ids(lm, prompt_ids, resp_ids, torch.device("cpu"))
+    new_lp = _token_logprobs_from_ids(lm, prompt_ids, resp_ids, torch.device("cpu"))
+
+    assert new_lp.shape == (len(resp_ids),)
+    assert torch.allclose(new_lp, old_lp, atol=1e-6)
+    assert torch.allclose(old_lp, ref_lp, atol=1e-6)
+
+    loss, gm = compute_grpo_loss(new_lp, old_lp, ref_lp, torch.tensor(0.8), clip_eps=0.2, kl_beta=0.08)
+    assert abs(gm["kl_k3"]) < 1e-6
+    assert abs(gm["max_tok_kl"]) < 1e-6
+    assert abs(gm["mean_abs_log_ratio"]) < 1e-6
+    loss.backward()
+    assert lm.head.weight.grad is not None and torch.all(torch.isfinite(lm.head.weight.grad))

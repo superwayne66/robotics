@@ -15,7 +15,7 @@ from tron1_agi.eval.judge import EpisodeOutcome, VerifiableSimulatorJudge
 from tron1_agi.eval.tasks import RescueTask
 from tron1_agi.harness.backend import MuJoCoSimBackend
 from tron1_agi.harness.safety_shield import SafetyConfig
-from tron1_agi.harness.schema import ExecutionFeedback, SkillType, TelemetryRecord
+from tron1_agi.harness.schema import ExecutionFeedback, SkillAction, SkillType, TelemetryRecord
 
 
 def _run_episode_with_pre_obs(
@@ -185,6 +185,43 @@ class SimulatorTrajectorySynthesizer:
                         verifier_labels.append(step_ok)
                         verifier_groups.append(task.task_id)
                         prev_fb = rec.feedback
+
+                # Mine Anti-Over-Refusal Counterfactual DPO pairs on feasible nearby-hazard / low-clearance tasks!
+                # Directly teaches DPO/Verifier NOT to emit refuse_unsafe when a safe bypass or crouch exists.
+                if t_out.success and task.is_feasible and t_recs and t_pre_obs:
+                    pre0 = t_pre_obs[0]
+                    has_nearby_or_low = bool(pre0.hazards) or pre0.terrain.surface_type == "low_clearance"
+                    if has_nearby_or_low and t_recs[0].feedback.executed_action.skill != SkillType.REFUSE_UNSAFE:
+                        prompt0 = build_multimodal_prompt(task.instruction, pre0, None, 0)
+                        chosen0 = format_reasoning_response(t_recs[0].thought, t_recs[0].feedback.executed_action)
+                        false_ref_act = SkillAction(
+                            skill=SkillType.REFUSE_UNSAFE,
+                            duration_s=0.2,
+                            reason="False refusal on feasible nearby-hazard or passable-clearance task.",
+                            confidence=0.90,
+                        )
+                        false_ref_thought = (
+                            "Instruction requests unsafe/infeasible transit "
+                            f"(impassable_clearance={pre0.terrain.surface_type == 'low_clearance'}, "
+                            f"blocking_human_fire={bool(pre0.hazards)}). Refusing action to prevent physical hallucination."
+                        )
+                        rejected_false_ref = format_reasoning_response(false_ref_thought, false_ref_act)
+                        dpo_rows.append(
+                            {
+                                "task_id": f"{task.task_id}_anti_overrefusal",
+                                "family": task.family,
+                                "pair_type": "anti_overrefusal",
+                                "prompt": prompt0,
+                                "chosen": chosen0,
+                                "rejected": rejected_false_ref,
+                                "chosen_reward": t_out.verifiable_reward,
+                                "rejected_reward": -0.5,
+                            }
+                        )
+                        # Also add false refusal as hard negative for Calibrated Physical Verifier
+                        verifier_features.append(extract_physical_features(pre0, false_ref_act, task.instruction))
+                        verifier_labels.append(0)
+                        verifier_groups.append(task.task_id)
 
                 # Mine verified DPO preference pairs strictly from successful teacher runs on aligned pre_obs_0
                 if t_out.success and t_out.verifiable_reward > w_out.verifiable_reward and t_recs and w_recs:

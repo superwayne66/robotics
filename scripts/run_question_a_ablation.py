@@ -47,15 +47,13 @@ from tron1_agi.post_training.losses import (
 from tron1_agi.post_training.mps_qwen_pipeline import (
     _empty_cache,
     _format_prompt_text,
-    _generate_completion,
     _load_trainable_lora,
     _response_mean_logprob,
-    _response_token_logprobs,
-    _score_online_grpo_completion,
     _snapshot_trainable_lora,
     _sync_device,
     collect_adapter_manifest,
     evaluate_qwen_closed_loop_ood,
+    run_token_grpo_online,
     sha256_file,
 )
 from tron1_agi.post_training.synthesis import SimulatorTrajectorySynthesizer
@@ -242,139 +240,27 @@ def _train_token_grpo(
     max_new_tokens: int,
     seed: int,
 ) -> Dict[str, Any]:
-    """Run exact token-level iterative online GRPO with fixed frozen reference pi_ref."""
-    _load_trainable_lora(model, init_lora_state)
-    torch.manual_seed(seed)
-    np.random.seed(seed)
-
-    by_fam: Dict[str, List[RescueTask]] = {}
-    for t in id_tasks:
-        by_fam.setdefault(t.family, []).append(t)
-    sorted_fams = sorted(by_fam.keys())
-    per_fam = max(1, prompts_per_round // max(1, len(sorted_fams)))
-
-    sim_backend = MuJoCoSimBackend(policy_path=policy_path, seed=seed)
-    opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=lr, weight_decay=0.01)
-    history: List[Dict[str, float]] = []
-    total_rollouts = 0
-    t0 = time.perf_counter()
-
-    try:
-        for rnd in range(1, rounds + 1):
-            round_tasks: List[RescueTask] = []
-            for fam in sorted_fams:
-                fl = by_fam[fam]
-                start_i = ((rnd - 1) * per_fam) % len(fl)
-                for k in range(per_fam):
-                    round_tasks.append(fl[(start_i + k) % len(fl)])
-            round_tasks = round_tasks[:prompts_per_round]
-
-            raw_rollouts: List[Tuple[str, str, torch.Tensor, float]] = []
-            parse_ok = 0
-
-            model.eval()
-            model.config.use_cache = True
-            for task in round_tasks:
-                obs0 = sim_backend.reset(scenario=task.to_scenario_dict())
-                pt = _format_prompt_text(tokenizer, build_multimodal_prompt(task.instruction, obs0, None, 0))
-                comps, _nt, _gs = _generate_completion(
-                    model,
-                    tokenizer,
-                    pt,
-                    device,
-                    max_new_tokens=max_new_tokens,
-                    do_sample=True,
-                    temperature=0.70,
-                    num_return_sequences=group_size,
-                )
-                model.config.use_cache = False
-                with torch.no_grad():
-                    for comp in comps:
-                        rew, p_ok = _score_online_grpo_completion(sim_backend, task, comp, verifier)
-                        if p_ok:
-                            parse_ok += 1
-                        old_tok_lp = _response_token_logprobs(model, tokenizer, pt, comp, device, max_seq_len).detach().cpu()
-                        raw_rollouts.append((pt, comp, old_tok_lp, rew))
-                model.config.use_cache = True
-
-            # Compute exact per-token ref_logps under FIXED frozen reference pi_ref
-            cur_snap = _snapshot_trainable_lora(model)
-            _load_trainable_lora(model, frozen_ref_state)
-            model.eval()
-            model.config.use_cache = False
-            samples: List[Tuple[str, str, torch.Tensor, torch.Tensor, float]] = []
-            with torch.no_grad():
-                for pt, comp, old_tok_lp, rew in raw_rollouts:
-                    ref_tok_lp = _response_token_logprobs(model, tokenizer, pt, comp, device, max_seq_len).detach().cpu()
-                    samples.append((pt, comp, old_tok_lp, ref_tok_lp, rew))
-            _load_trainable_lora(model, cur_snap)
-
-            total_rollouts += len(samples)
-            rewards_t = torch.tensor([s[4] for s in samples], dtype=torch.float32, device=device)
-            adv_t = compute_grpo_advantages(rewards_t, group_size=group_size)
-            mean_r = float(rewards_t.mean().item())
-            parse_r = parse_ok / max(1, len(samples))
-
-            model.train()
-            model.config.use_cache = False
-            for ep in range(1, epochs + 1):
-                ep_l, ep_kl, ep_cl = [], [], []
-                opt.zero_grad()
-                accum = 0
-                for idx, (pt, comp, old_cpu, ref_cpu, _rv) in enumerate(samples):
-                    new_tok_lp = _response_token_logprobs(model, tokenizer, pt, comp, device, max_seq_len)
-                    loss, gm = compute_grpo_loss(
-                        new_tok_lp,
-                        old_cpu.to(device=device, dtype=new_tok_lp.dtype),
-                        ref_cpu.to(device=device, dtype=new_tok_lp.dtype),
-                        adv_t[idx],
-                        clip_eps=clip_eps,
-                        kl_beta=kl_beta,
-                    )
-                    (loss / group_size).backward()
-                    ep_l.append(gm["grpo_loss"])
-                    ep_kl.append(gm["kl_k3"])
-                    ep_cl.append(gm["clip_frac"])
-                    accum += 1
-                    if accum >= group_size:
-                        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-                        opt.step()
-                        opt.zero_grad()
-                        accum = 0
-                if accum > 0:
-                    torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-                    opt.step()
-                    opt.zero_grad()
-                _sync_device(device)
-                rec = {
-                    "round": rnd,
-                    "epoch": ep,
-                    "grpo_loss": round(float(np.mean(ep_l)), 4),
-                    "kl_k3_to_fixed_ref": round(float(np.mean(ep_kl)), 5),
-                    "clip_frac": round(float(np.mean(ep_cl)), 4),
-                    "mean_online_reward": round(mean_r, 4),
-                    "online_parse_rate": round(parse_r, 4),
-                }
-                history.append(rec)
-                print(
-                    f"  [QA-GRPO R{rnd}/{rounds} Ep{ep}/{epochs}] loss={rec['grpo_loss']:+.4f} "
-                    f"kl_k3(fixed_ref)={rec['kl_k3_to_fixed_ref']:.5f} reward={mean_r:+.3f} parse={parse_r*100:.1f}%"
-                )
-    finally:
-        sim_backend.close()
-
-    return {
-        "rounds": rounds,
-        "prompts_per_round": prompts_per_round,
-        "group_size": group_size,
-        "total_online_sim_rollouts": total_rollouts,
-        "lr": lr,
-        "clip_eps": clip_eps,
-        "kl_beta": kl_beta,
-        "seed": seed,
-        "wall_seconds": round(max(time.perf_counter() - t0, 1e-6), 2),
-        "history": history,
-    }
+    """Delegate to the unified exact-token-ID online GRPO trainer with fixed frozen ``pi_ref``."""
+    return run_token_grpo_online(
+        model,
+        tokenizer,
+        init_lora_state=init_lora_state,
+        frozen_ref_state=frozen_ref_state,
+        id_tasks=id_tasks,
+        verifier=verifier,
+        policy_path=policy_path,
+        device=device,
+        rounds=rounds,
+        prompts_per_round=prompts_per_round,
+        group_size=group_size,
+        epochs=epochs,
+        lr=lr,
+        clip_eps=clip_eps,
+        kl_beta=kl_beta,
+        max_seq_len=max_seq_len,
+        max_new_tokens=max_new_tokens,
+        seed=seed,
+    )
 
 
 def _aggregate_seed_group(arm_records: List[Dict[str, Any]]) -> Dict[str, Any]:

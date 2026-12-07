@@ -113,16 +113,23 @@ def compute_grpo_loss(
         kl_k3 = (kl_per_tok * mask).sum() / denom
         with torch.no_grad():
             clip_frac = ((((ratio - 1.0).abs() > clip_eps).to(dtype=new_logps.dtype) * mask).sum() / denom).item()
+            valid_kl = kl_per_tok[mask > 0.5]
+            max_tok_kl = float(valid_kl.max().item()) if valid_kl.numel() > 0 else 0.0
+            mean_abs_log_ratio = float((log_ratio.abs() * mask).sum().item() / denom.item())
     else:
         pg_loss = pg_per_tok.mean()
         kl_k3 = kl_per_tok.mean()
         with torch.no_grad():
             clip_frac = ((ratio - 1.0).abs() > clip_eps).float().mean().item()
+            max_tok_kl = float(kl_per_tok.max().item()) if kl_per_tok.numel() > 0 else 0.0
+            mean_abs_log_ratio = float(log_ratio.abs().mean().item())
 
     total_loss = pg_loss + kl_beta * kl_k3
     return total_loss, {
         "grpo_loss": float(total_loss.detach().item()),
         "pg_loss": float(pg_loss.detach().item()),
         "kl_k3": float(kl_k3.detach().item()),
+        "max_tok_kl": float(max_tok_kl),
+        "mean_abs_log_ratio": float(mean_abs_log_ratio),
         "clip_frac": float(clip_frac),
     }
