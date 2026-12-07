@@ -1,0 +1,211 @@
+{
+  "release_version": "v0.3.0",
+  "command": "python scripts/run_v03_release_benchmark.py --require-mps --require-clean-git --id-per-family 10 --ood-per-family 4 --sft-epochs 3 --dpo-epochs 2 --dpo-lr 5e-5 --dpo-beta 1.0 --grpo-rounds 3 --grpo-prompts 15 --grpo-group-size 4 --grpo-epochs 1 --grpo-lr 1e-5 --grpo-kl-beta 0.08 --primary-seed 42 --seeds 42,101,202 --max-seq-len 576 --max-new-tokens 130",
+  "git": {
+    "commit_sha": "7578eb2ed0b832bda47ccd3af65a4233969eed05",
+    "dirty": false
+  },
+  "device": "mps",
+  "env_lockfile": "env_lock_mac_mps.txt",
+  "env_lockfile_sha256": "171fbbddc8dbdee9bbb7789b276021e800f3bb2e1f611acea441d27311c25df7",
+  "dataset_sha256": {
+    "sft_trajectories.jsonl": "33dc40ba2b94719304eb30ff7177326d165549fd92f4100dbb9c2ceed922416b",
+    "dpo_preference_pairs.jsonl": "5d066f2fe524d839cc8447ec27280ea7cbc71bcff75e5fbfb8d3ddbffbdd854a",
+    "grpo_prompts.jsonl": "314f26f493081684a5815620bb13e01b4eed13892d572f71018a7fea910ddc99"
+  },
+  "verifier_checkpoint": {
+    "file": "physical_verifier_v03.json",
+    "sha256": "fbcfc53497536c3a7ae5711ecdeb2f6ce6271df8a2706d157dcbae78fe9444fd"
+  },
+  "locomotion_onnx": {
+    "file": "tron1_locomotion_ppo.onnx",
+    "sha256": "d4084fec72cb6e5ada07d74037c56b65fe3cbc38eb59f50cac46e953acdb3064"
+  },
+  "adapters": {
+    "sft_shared": {
+      "adapter_dir": "sft_shared",
+      "files": {
+        "adapter_config.json": {
+          "bytes": 1206,
+          "sha256": "a0c3fe66703e3a10674e3dfc3601999fb9a1d9fb11706daa0cee184b9e9913c7"
+        },
+        "adapter_model.safetensors": {
+          "bytes": 73911112,
+          "sha256": "7fa6447584e5d1fd9f582a1b1fac2d508087083e4583d53f316f085023247dfb"
+        }
+      }
+    },
+    "vanilla_dpo_alpha0.00_seed42": {
+      "adapter_dir": "vanilla_dpo_alpha0.00_seed42",
+      "files": {
+        "adapter_config.json": {
+          "bytes": 1206,
+          "sha256": "a0c3fe66703e3a10674e3dfc3601999fb9a1d9fb11706daa0cee184b9e9913c7"
+        },
+        "adapter_model.safetensors": {
+          "bytes": 73911112,
+          "sha256": "16e04992379a4c79901d20a78add836eca995eb1de7690a8f5cb6bce9d0289dc"
+        }
+      }
+    },
+    "vanilla_dpo_alpha0.00_seed101": {
+      "adapter_dir": "vanilla_dpo_alpha0.00_seed101",
+      "files": {
+        "adapter_config.json": {
+          "bytes": 1206,
+          "sha256": "a0c3fe66703e3a10674e3dfc3601999fb9a1d9fb11706daa0cee184b9e9913c7"
+        },
+        "adapter_model.safetensors": {
+          "bytes": 73911112,
+          "sha256": "28de0999f19d1bf4d4966bb67091517c9da0e28d6e60fc1e813e264fc2f00300"
+        }
+      }
+    },
+    "vanilla_dpo_alpha0.00_seed202": {
+      "adapter_dir": "vanilla_dpo_alpha0.00_seed202",
+      "files": {
+        "adapter_config.json": {
+          "bytes": 1206,
+          "sha256": "a0c3fe66703e3a10674e3dfc3601999fb9a1d9fb11706daa0cee184b9e9913c7"
+        },
+        "adapter_model.safetensors": {
+          "bytes": 73911112,
+          "sha256": "f69142507cb8bf6ddee199d54eae3eb28ae382bb8f7b101169d10d9556e0bc52"
+        }
+      }
+    },
+    "rpo_dpo_alpha0.50_seed42": {
+      "adapter_dir": "rpo_dpo_alpha0.50_seed42",
+      "files": {
+        "adapter_config.json": {
+          "bytes": 1206,
+          "sha256": "a0c3fe66703e3a10674e3dfc3601999fb9a1d9fb11706daa0cee184b9e9913c7"
+        },
+        "adapter_model.safetensors": {
+          "bytes": 73911112,
+          "sha256": "187f237d4de8c093720318529800598b7b7a76ffba9ded3dc305addab161584b"
+        }
+      }
+    },
+    "rpo_token_grpo_fixed_ref_seed42": {
+      "adapter_dir": "rpo_token_grpo_fixed_ref_seed42",
+      "files": {
+        "adapter_config.json": {
+          "bytes": 1206,
+          "sha256": "a0c3fe66703e3a10674e3dfc3601999fb9a1d9fb11706daa0cee184b9e9913c7"
+        },
+        "adapter_model.safetensors": {
+          "bytes": 73911112,
+          "sha256": "0d7a9920fdd6c8c7a050f3074f058ea990fdf32ef77169ab293257c1464d1682"
+        }
+      }
+    },
+    "rpo_dpo_alpha0.50_seed101": {
+      "adapter_dir": "rpo_dpo_alpha0.50_seed101",
+      "files": {
+        "adapter_config.json": {
+          "bytes": 1206,
+          "sha256": "a0c3fe66703e3a10674e3dfc3601999fb9a1d9fb11706daa0cee184b9e9913c7"
+        },
+        "adapter_model.safetensors": {
+          "bytes": 73911112,
+          "sha256": "529b4f467a8ddcf59aa7a01eac79e79145228bfa9acf06f50e78421fc3cea558"
+        }
+      }
+    },
+    "rpo_token_grpo_fixed_ref_seed101": {
+      "adapter_dir": "rpo_token_grpo_fixed_ref_seed101",
+      "files": {
+        "adapter_config.json": {
+          "bytes": 1206,
+          "sha256": "a0c3fe66703e3a10674e3dfc3601999fb9a1d9fb11706daa0cee184b9e9913c7"
+        },
+        "adapter_model.safetensors": {
+          "bytes": 73911112,
+          "sha256": "f652e35b8e5f970ae1881504abd6c24151de601d03fe9b3195fff46983bc9595"
+        }
+      }
+    },
+    "rpo_dpo_alpha0.50_seed202": {
+      "adapter_dir": "rpo_dpo_alpha0.50_seed202",
+      "files": {
+        "adapter_config.json": {
+          "bytes": 1206,
+          "sha256": "a0c3fe66703e3a10674e3dfc3601999fb9a1d9fb11706daa0cee184b9e9913c7"
+        },
+        "adapter_model.safetensors": {
+          "bytes": 73911112,
+          "sha256": "1f074d65d224a26bdb320b5081f5b21f4050a4ef04600637117b634d57d29213"
+        }
+      }
+    },
+    "rpo_token_grpo_fixed_ref_seed202": {
+      "adapter_dir": "rpo_token_grpo_fixed_ref_seed202",
+      "files": {
+        "adapter_config.json": {
+          "bytes": 1206,
+          "sha256": "a0c3fe66703e3a10674e3dfc3601999fb9a1d9fb11706daa0cee184b9e9913c7"
+        },
+        "adapter_model.safetensors": {
+          "bytes": 73911112,
+          "sha256": "7e570031263fadbad004533db22c2bca9ca3b895b0755eb59b9f91c3329287d3"
+        }
+      }
+    },
+    "sft_token_grpo_fixed_ref_seed42": {
+      "adapter_dir": "sft_token_grpo_fixed_ref_seed42",
+      "files": {
+        "adapter_config.json": {
+          "bytes": 1206,
+          "sha256": "a0c3fe66703e3a10674e3dfc3601999fb9a1d9fb11706daa0cee184b9e9913c7"
+        },
+        "adapter_model.safetensors": {
+          "bytes": 73911112,
+          "sha256": "d745cdab2a24e542a1786d732f7976ffa05ca85aa6114bc05ec3f0d86031ff0f"
+        }
+      }
+    }
+  },
+  "per_task_logs": [
+    "base_zeroshot_shield_on.jsonl",
+    "rpo_dpo_alpha0.50_seed101.jsonl",
+    "rpo_dpo_alpha0.50_seed202.jsonl",
+    "rpo_dpo_alpha0.50_seed42.jsonl",
+    "rpo_token_grpo_fixed_ref_seed101.jsonl",
+    "rpo_token_grpo_fixed_ref_seed202.jsonl",
+    "rpo_token_grpo_fixed_ref_seed42.jsonl",
+    "rpo_token_grpo_seed42_best_of_2.jsonl",
+    "rpo_token_grpo_seed42_best_of_4.jsonl",
+    "sft_token_grpo_fixed_ref_seed42.jsonl",
+    "shared_sft_shield_on.jsonl",
+    "vanilla_dpo_alpha0.00_seed101.jsonl",
+    "vanilla_dpo_alpha0.00_seed202.jsonl",
+    "vanilla_dpo_alpha0.00_seed42.jsonl"
+  ],
+  "grpo_rollout_logs": [
+    "rpo_token_grpo_fixed_ref_seed101_rollouts.jsonl",
+    "rpo_token_grpo_fixed_ref_seed202_rollouts.jsonl",
+    "rpo_token_grpo_fixed_ref_seed42_rollouts.jsonl",
+    "sft_token_grpo_fixed_ref_seed42_rollouts.jsonl"
+  ],
+  "release_asset": {
+    "tag": "v0.3.0",
+    "filename": "tron1-agi-v0.3.0-checkpoints.tar.gz",
+    "url": "https://github.com/superwayne66/robotics/releases/download/v0.3.0/tron1-agi-v0.3.0-checkpoints.tar.gz",
+    "bytes": 410240668,
+    "sha256": "98a2615c6b003235c944779762b2bf822c5191d687c4de836c820e7ec0a21070",
+    "included_adapters": [
+      "sft_shared",
+      "rpo_dpo_alpha0.50_seed42",
+      "rpo_dpo_alpha0.50_seed101",
+      "rpo_token_grpo_fixed_ref_seed42",
+      "rpo_token_grpo_fixed_ref_seed202",
+      "sft_token_grpo_fixed_ref_seed42"
+    ],
+    "included_checkpoints": [
+      "tron1_locomotion_ppo.onnx",
+      "tron1_locomotion_ppo.onnx.data",
+      "physical_verifier_v03.json"
+    ]
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "python": "3.12.12",
+  "platform": "macOS-27.2.1-arm64-arm-64bit",
+  "machine": "arm64",
+  "processor": "arm",
+  "torch_device": "mps",
+  "git": {
+    "commit_sha": "7578eb2ed0b832bda47ccd3af65a4233969eed05",
+    "dirty": false
+  },
+  "env_lockfile": "env_lock_mac_mps.txt",
+  "env_lockfile_sha256": "171fbbddc8dbdee9bbb7789b276021e800f3bb2e1f611acea441d27311c25df7",
+  "packages": {
+    "torch": "2.15.0",
+    "transformers": "5.25.1",
+    "peft": "0.22.0",
+    "accelerate": "1.16.0",
+    "mujoco": "4.1.0",
+    "mujoco-mjx": "4.1.0",
+    "jax": "0.12.1",
+    "onnx": "1.23.2",
+    "onnxscript": "0.7.2",
+    "onnxruntime": "1.32.0",
+    "scikit-learn": "1.9.1",
+    "pydantic": "2.14.4",
+    "numpy": "2.5.5",
+    "scipy": "1.18.1"
+  }
+}

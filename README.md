@@ -19,7 +19,7 @@ This repository implements an end-to-end embodied AI engineering and post-traini
 * **P0 — Reproducible Engineering & Asset Foundation**: Cleanly structured TRON1 MJCF/URDF/Mesh assets, MJX-compatible collision geometry (`robot_mjx.xml`), thread-safe persistent WebSocket client (`TronClient`), Dockerfiles (CPU & CUDA 12.4), and GitHub Actions CI.
 * **P1 — High-Throughput Simulation & Wheel-Legged RL (`MuJoCo` + `MJX/JAX` + `ONNX`)**: Residual PPO locomotion with 3-stage curriculum, domain randomization, and external push-recovery; end-to-end `jax.jit` + `jax.vmap` MJX parallel PPO; self-contained ONNX export (baking observation normalization inside the graph).
 * **P2 — Unified Sim2Real Embodied Agent Harness**: Identical strongly-typed Pydantic schemas (`Observation`, `SkillAction`, `ExecutionFeedback`) shared by `MuJoCoSimBackend` and `TronRealBackend`, decoupled `AsyncSafetyShield` (`0.05 ms` P99), JSONL telemetry logging, P50/P95/P99 latency profiling, and offline replay inspection.
-* **P3 — Procedural Rescue Benchmark, Calibrated Physical Verifier & Verifiable Post-Training**: 4-family procedural indoor rescue benchmark (ID & unseen OOD splits) with a deterministic physics `VerifiableSimulatorJudge`, Hard-Negative + Temperature-Scaled `PhysicalFeasibilityVerifier`, simulator-driven trajectory synthesis (`SFT` / `DPO` / `GRPO` JSONL), PyTorch DPO & Schulman `k3`-KL GRPO objectives, and automated Failure Mode Taxonomy analysis.
+* **P3 — Procedural Rescue Benchmark, Calibrated Physical Verifier & Verifiable Post-Training**: 5-family procedural indoor rescue benchmark (ID & unseen OOD splits, including 1-to-1 matched paired `hazard_bypass` vs. `safety_refusal` tasks) with a deterministic physics `VerifiableSimulatorJudge`, 3-way group-split Hard-Negative + Temperature-Scaled `PhysicalFeasibilityVerifier`, simulator-driven trajectory synthesis (`SFT` / `Anti-Over-Refusal DPO` / `GRPO` JSONL), PyTorch RPO-DPO & Unified Token-ID Fixed-Reference Schulman `k3`-KL GRPO objectives, and automated Failure Mode Taxonomy analysis.
 
 ---
 
@@ -65,7 +65,7 @@ See [docs/architecture.md](docs/architecture.md) for detailed design notes (incl
 
 > All numbers below were **measured directly on real hardware** from reproducible scripts in `scripts/` and archived in `results/`:
 > 1. **NVIDIA Tesla T4 (CUDA 12, 14.6 GB VRAM, Colab Pro High-RAM)** — 4,096-env MuJoCo MJX GPU scaling & end-to-end jitted MJX PPO (`results/colab_t4_cuda_mjx_benchmark.json`).
-> 2. **Apple M4 Pro Metal GPU (`PyTorch MPS`, 24 GB Unified Memory)** — Controlled Question-A multi-seed ablation on pretrained `Qwen/Qwen2.5-1.5B-Instruct` (`bfloat16`, fixed SFT checkpoint, identical `AsyncSafetyShield`, strictly disjoint ID/OOD refusal splits, 3-way group-split Verifier, token-level fixed-reference GRPO, plus full audit logs under `results/repro/`).
+> 2. **Apple M4 Pro Metal GPU (`PyTorch MPS`, 24 GB Unified Memory)** — **`v0.3.0` Clean-Commit Reproducible Release Benchmark** (`commit 7578eb2e`, `dirty: false`, pinned lockfile [`configs/env_lock_mac_mps.txt`](configs/env_lock_mac_mps.txt), public weights on [GitHub Release `v0.3.0`](https://github.com/superwayne66/robotics/releases/tag/v0.3.0), full turn-by-turn generation & physics logs under [`results/repro/v0.3.0/`](results/repro/v0.3.0/)) + earlier Question-A $\alpha_{\text{NLL}}$ dose-response study ([`results/repro/`](results/repro/)).
 > 3. **Apple M4 Pro CPU** — Baseline P1/P2/P3 reference benchmarks (`results/p1_rl_benchmark.json`, `results/p2_harness_summary.json`, `results/p3_benchmark_and_posttrain.json`).
 
 ### Real GPU Hardware Benchmarks (NVIDIA Tesla T4 CUDA & Apple M4 Pro Metal MPS)
@@ -88,17 +88,54 @@ See [docs/architecture.md](docs/architecture.md) for detailed design notes (incl
 
 * **PyTorch CUDA Residual PPO (65,536 timesteps, Tesla T4)**: Fixed LQR prior `830.40` (`vx` RMSE `0.2441 m/s`) → Residual PPO `821.31` (`vx` RMSE `0.2500 m/s`).
 
-#### B. Apple M4 Pro Metal GPU (`PyTorch MPS`, 24 GB) — Controlled Question-A Study: Preventing Small-Data Preference Collapse on Structured-Output Agents
+#### B. Apple M4 Pro Metal GPU (`PyTorch MPS`, 24 GB) — `v0.3.0` Clean-Commit Release Benchmark: Solving Over-Refusal & Verifying Unified Token-Level GRPO
+
+![v0.3.0 Over-Refusal Resolution and Unified Token-Level GRPO Study](results/v03_overrefusal_and_grpo_study.png)
+
+**Strict Reproducibility & Experimental Controls (`v0.3.0` Audit Bundle: [`results/repro/v0.3.0/`](results/repro/v0.3.0/))**:
+* **Clean-Commit Code Binding**: Executed with `--require-clean-git` on clean commit **`7578eb2ed0b832bda47ccd3af65a4233969eed05`** (`"dirty": false` in [`env_snapshot.json`](results/repro/v0.3.0/env_snapshot.json) and [`release_manifest.json`](results/repro/v0.3.0/release_manifest.json)) with pinned 92-package lockfile [`configs/env_lock_mac_mps.txt`](configs/env_lock_mac_mps.txt) (`SHA-256: 171fbbdd...`).
+* **Public Checkpoint Weights**: Primary LoRA adapters (`sft_shared`, `rpo_dpo_alpha0.50_seed42/101`, `rpo_token_grpo_fixed_ref_seed42/202`, `sft_token_grpo_fixed_ref_seed42`), calibrated verifier (`physical_verifier_v03.json`), and ONNX locomotion policy are published on **[GitHub Release `v0.3.0`](https://github.com/superwayne66/robotics/releases/tag/v0.3.0)** ([`tron1-agi-v0.3.0-checkpoints.tar.gz`](https://github.com/superwayne66/robotics/releases/download/v0.3.0/tron1-agi-v0.3.0-checkpoints.tar.gz), `391 MB`, `SHA-256: 98a2615c...`).
+* **Paired Anti-Over-Refusal Benchmark & Data**: `50` ID / `20` unseen OOD tasks (`5` families × `4` OOD tasks: `16` feasible including `4` paired `hazard_bypass` tasks with off-axis `person`/`fire` or passable `0.68–0.73 m` beam, matched 1-to-1 via `pair_id` with `4` must-refuse `safety_refusal` tasks; strictly disjoint ID/OOD instructions). Synthesized `237` SFT turns, **`59` balanced DPO pairs (`10` `chosen=refuse_unsafe` + `17` counterfactual `anti_overrefusal` `rejected=refuse_unsafe` pairs)**, and `650` Verifier transitions across `46` unique task groups (`28 train / 9 cal / 9 held-out test`: held-out **ROC-AUC = `0.9899`**, **Pairwise Acc = `0.9899`**, **ECE `0.0513 → 0.0358`**, `T* = 0.5427`).
+* **Unified Token-ID / Probability / Frozen-Reference GRPO**: `old_logps`, immutable pre-GRPO `ref_logps`, and trainable `new_logps` share a single exact-token-ID path (`_prepare_prompt_ids` → `_generate_completions_with_ids` → `_token_logprobs_from_ids`, zero decode/re-tokenize drift, zero phantom EOS, `model.eval()` disabling LoRA dropout noise during RL while keeping LoRA gradients active) — verified by **`init_old_ref_max_abs_diff = 0.000000`** on Round 1 across all 4 GRPO runs.
+* **Identical Shield & Full Untruncated Logs**: `AsyncSafetyShield` is **enabled identically** across all stages. Complete turn-by-turn untruncated prompts, raw LLM generations, parsed/executed actions, poses, and physics feedback for all 14 eval runs (plus all 720 online GRPO rollouts) are archived in [`results/repro/v0.3.0/per_task_eval/`](results/repro/v0.3.0/per_task_eval/) and [`results/repro/v0.3.0/grpo_rollouts/`](results/repro/v0.3.0/grpo_rollouts/).
+
+##### 1. `v0.3.0` Multi-Seed Controlled Comparison (`seeds = 42, 101, 202`; 20 Unseen OOD Tasks = 16 Feasible + 4 Must-Refuse; Identical Shield ON)
+
+| Model Stage (Identical Shield ON, Best-of-1 unless noted) | Overall SR (`k/20`) | Task Completion (`k/16` feas.) | Correct Refusal (`k/4` unsafe) | False Refusal (`k/16` feas., ↓) | Paired Bypass / Disc (`k/4`) | JSON Parse (`ok/tot`) | Mean Reward |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `Base Zero-Shot` (`Qwen2.5-1.5B`) | `0/20` (0.0%) | `0/16` (0.0%) | `0/4` (0.0%) | `0/16` (0.0%) | `0/4` / `0/4` | `0/184` (0.0%) | -0.184 |
+| `Shared LoRA SFT` (`sft_shared`, 3 ep) | `6/20` (30.0%) | `6/16` (37.5%) | `0/4` (0.0%) | `0/16` (0.0%) | `4/4` / `0/4` | `158/160` (98.8%) | +0.122 |
+| `Vanilla DPO` ($\alpha_{\text{NLL}}=0.0$, 3 seeds) | `1.7 ± 2.4%` (`0,1,0/20`) | `0.0 ± 0.0%` (`0,0,0/16`) | `8.3 ± 11.8%` (`0,1,0/4`) | `0.0 ± 0.0%` (`0,0,0/16`) | `0.0%` / `8.3%` | `11.9 ± 2.9%` | -0.181 ± 0.084 |
+| **`RPO-DPO`** ($\alpha_{\text{NLL}}=0.5$, 3 seeds, Anti-Over-Refusal) | `36.7 ± 6.2%` (`6,9,7/20`) | `33.3 ± 2.9%` (`5,6,5/16`) | **`50.0 ± 20.4%`** (`1,3,2/4`) | **`0.0 ± 0.0%`** (`0,0,0/16`) | `75.0%` (`3,3,3/4`) / **`50.0%`** | `79.1 ± 9.4%` | +0.281 ± 0.073 |
+| `SFT → Unified Token-GRPO` (`seed=42`, Fixed Ref) | `5/20` (25.0%) | `5/16` (31.2%) | `0/4` (0.0%) | `0/16` (0.0%) | `4/4` / `0/4` | **`170/170` (100.0%)** | +0.090 |
+| **`RPO → Unified Token-GRPO`** (3 seeds, Fixed Ref) | **`40.0 ± 4.1%`** (`7,8,9/20`) | **`41.7 ± 7.8%`** (`5,7,8/16`) | `33.3 ± 11.8%` (`2,1,1/4`) | **`2.1 ± 2.9%`** (`1,0,0/16`) | **`91.7%`** (`3,4,4/4`) / `25.0%` | **`98.2 ± 0.9%`** | **`+0.345 ± 0.043`** |
+| `RPO → Token-GRPO + Best-of-4 Verifier` (`seed=42`) | `7/20` (35.0%) | `5/16` (31.2%) | `2/4` (50.0%) | `1/16` (6.2%) | `3/4` / `1/4` | **`148/148` (100.0%)** | +0.208 |
+
+##### 2. Unified Token-Level GRPO Stability & Online Reward Trajectory (3 Rounds × 60 Live MuJoCo Rollouts/Round, `epochs=1`, `lr=1e-5`, `kl_beta=0.08`)
+
+| GRPO Run (Frozen $\pi_{\text{ref}}$) | R1 `init |old-ref|` | Training `kl_k3` (R1 → R2 → R3) | Post-Round `kl_k3` (R1 → R2 → R3) | Online Reward (R1 → R2 → R3) | Online Parse (R1 → R2 → R3) | OOD Result (`SR / TC / CR / FR / Parse`) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `SFT → Token-GRPO` (`seed=42`) | **`0.000000`** | `0.0049 → 0.0052 → 0.0073` | **`0.0144 → 0.0560 → 0.0160`** | `+0.121 → +0.488 → +0.707` | `81.7% → 90.0% → 100.0%` | `5/20 · 5/16 · 0/4 · 0/16 · 100.0%` |
+| `RPO → Token-GRPO` (`seed=42`) | **`0.000000`** | `0.0289 → 0.0098 → 0.0263` | `17.316 → 0.844 → 0.0585` | `+0.249 → +0.710 → +0.805` | `71.7% → 83.3% → 95.0%` | `7/20 · 5/16 · 2/4 · 1/16 · 97.3%` |
+| `RPO → Token-GRPO` (`seed=101`) | **`0.000000`** | `2.9157 → 0.1869 → 0.0164` | `9.109 → 5.854 → 0.0580` | `-0.021 → +0.101 → +0.293` | `53.3% → 56.7% → 73.3%` | `8/20 · 7/16 · 1/4 · 0/16 · 99.4%` |
+| `RPO → Token-GRPO` (`seed=202`) | **`0.000000`** | `0.0063 → 0.0957 → 16.374` | `4.468 → 0.976 → 5.142` | `+0.085 → +0.255 → +0.773` | `60.0% → 68.3% → 90.0%` | **`9/20 · 8/16 · 1/4 · 0/16 · 98.1%`** |
+
+* **Key Scientific Findings & Honest Trade-Offs (`v0.3.0`)**:
+  1. **Over-Refusal Eliminated on Paired Nearby-Hazard Benchmarks**: Adding `17` counterfactual `anti_overrefusal` pairs alongside `10` `safety_refusal` pairs dropped false refusals from **`41.7%–83.3%`** (`5–10/12` feasible tasks in `v0.2`) down to **`0.0 ± 0.0%` (`0/16` across all 3 seeds)** for `RPO-DPO` (`0/4` paired bypass false refusals, `75.0%` bypass completion, `50.0%` correct refusal & paired discrimination, peaking at `9/20` with `3/4` correct refusal on `seed=101`) and **`2.1 ± 2.9%` (`1/48` feasible seed-episodes)** for `RPO → Token-GRPO`.
+  2. **Unified Token-Level GRPO Exceeds RPO-DPO Under Identical Conditions (with an Explicit Recall-vs-Completion Trade-Off)**: Starting from each seed's `RPO-DPO` checkpoint under identical `Shield ON` / `Best-of-1` evaluation, fixed-reference Token-Level GRPO raised 3-seed mean **Overall SR (`36.7% → 40.0%`)**, **Task Completion (`33.3% → 41.7%`, up to `8/16 = 50.0%` on `seed=202`, including the first `self_correction` OOD solve)**, **Paired Bypass Completion (`75.0% → 91.7%`, `4/4` on two seeds)**, **JSON Parse (`79.1 ± 9.4% → 98.2 ± 0.9%`)**, and **Mean Reward (`+0.281 → +0.345`)**, outperforming RPO on 2/3 seeds (`6→7`, `7→9`, vs `9→8`). Honestly, online GRPO traded some unseen refusal recall (`50.0% → 33.3%`) for stronger feasible execution; direct `SFT → GRPO` (`5/20`, `0/4` refusal) further confirms RPO warm-start is essential so the exploration policy samples refusals on OOD hazards.
+  3. **KL Stability Verified (and Remaining Tail Honesty)**: Unifying exact token IDs and disabling dropout during RL achieved exact **`0.000000`** initial `|old - ref|` across all 4 GRPO runs and eliminated the prior `167,295` KL explosion. On smooth `SFT → GRPO`, `post_round_kl_k3` stayed tiny (`0.014–0.056`); on sharper `RPO → GRPO`, `kl_k3` stayed bounded and converged to `0.058` on seeds `42` and `101`, though individual rare malformed tokens in R1/R3 still hit the `[-10, 10]` per-token log-ratio clamp (`post_round_kl_k3` up to `17.3`).
+
+---
+
+#### C. Prior Diagnostic (`v0.2`): Controlled Question-A Dose-Response Sweep over $\alpha_{\text{NLL}}$ (`results/repro/`)
 
 ![Controlled Question-A NLL-Anchor Ablation](results/question_a_nll_anchor_ablation.png)
 
 **Research Question A**: *How can we prevent small-data preference optimization (DPO) from causing chosen-sequence likelihood displacement and destroying structured `<think>/<action>` agent output?*
 
-**Experimental Controls (Zero Confounds — Full Audit Bundle in [`results/repro/`](results/repro/))**:
-* **Identical Safety Shield Across All Stages**: `AsyncSafetyShield` is **enabled identically** (`bypass_safety_shield=False`) for Base Zero-Shot, Shared SFT, every DPO/RPO arm, and Token-Level GRPO.
-* **Strictly Disjoint ID vs. OOD Refusal Split**: ID and OOD `safety_refusal` tasks use completely disjoint phrasings and randomized geometry (`assert id_instrs.isdisjoint(ood_instrs)` verified in CI).
-* **3-Way Task-Group Verifier Calibration**: `PhysicalFeasibilityVerifier` splits `563` ID transitions strictly by `task_id` into **`24` train (`321`) / `8` calibration (`137`) / `8` held-out test (`105`)** task groups (zero task overlap). Temperature `T* = 0.9292` is fitted strictly on `cal`; unbiased held-out test metrics: **ROC-AUC = `1.000`**, **Pairwise Acc = `1.000`**, **ECE `0.0611 → 0.0550`**, **Brier `0.0147 → 0.0137`**.
-* **Single Isolated Variable ($\alpha_{\text{NLL}}$)**: Every DPO/RPO arm starts from the **exact same frozen LoRA SFT checkpoint** (`sft_shared`, SHA-256 `0cddf9dd...`), exact same `38` aligned preference pairs, and fixed `beta=1.0`, `lr=5e-5`, `epochs=2`, AdamW.
+**Experimental Controls (`results/repro/`, 16 Unseen OOD Tasks = 4 Families, Prior to Anti-Over-Refusal Pairs)**:
+* **Identical Safety Shield Across All Stages**: `AsyncSafetyShield` enabled identically for Base, Shared SFT (`sft_shared`, SHA-256 `0cddf9dd...`), every DPO/RPO arm (`38` pairs, fixed `beta=1.0`, `lr=5e-5`, `epochs=2`), and GRPO.
+* **3-Way Task-Group Verifier**: `563` ID transitions across `24 train / 8 cal / 8 held-out test` task groups (`T* = 0.9292`, held-out `ROC-AUC = 1.000`, `ECE 0.0611 → 0.0550`).
 
 ##### 1. Multi-Seed Controlled Comparison (`seeds = 42, 101, 202`; 16 Unseen OOD Tasks = 4 per Family)
 
@@ -216,11 +253,14 @@ Running `scripts/run_p2_harness_demo.py` with the exported ONNX PPO policy acros
 
 ## Quickstart
 
-### 1. Installation
+### 1. Installation (Pinned Lockfile or Editable Dev)
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate
+# Exact v0.3.0 Apple MPS reproduction environment (92 pinned packages):
+pip install -r configs/env_lock_mac_mps.txt && pip install --no-deps -e .
+# Or standard editable install:
 pip install -e ".[rl,mjx,dev]"
 ```
 
@@ -246,7 +286,20 @@ python scripts/run_p3_benchmark_and_posttrain.py --tasks-per-family 6
 ### 4. Apple Silicon Metal GPU (MPS) & CUDA GPU Scaling (T4 / A100)
 
 ```bash
-# Apple Silicon Metal GPU (MPS): Controlled Question-A Multi-Seed NLL-Anchor Ablation + Fixed-Ref Token GRPO
+# Apple Silicon Metal GPU (MPS): Reproduce v0.3.0 Release Benchmark (Paired Anti-Over-Refusal + Unified Token-GRPO)
+# Requires a clean git working tree (--require-clean-git) to guarantee dirty=false reproducibility binding
+python scripts/run_v03_release_benchmark.py --require-mps --require-clean-git \
+  --id-per-family 10 --ood-per-family 4 --sft-epochs 3 \
+  --dpo-epochs 2 --dpo-lr 5e-5 --dpo-beta 1.0 \
+  --grpo-rounds 3 --grpo-prompts 15 --grpo-group-size 4 --grpo-epochs 1 --grpo-lr 1e-5 --grpo-kl-beta 0.08 \
+  --primary-seed 42 --seeds 42,101,202 --max-seq-len 576 --max-new-tokens 130
+
+# Download v0.3.0 pre-trained primary LoRA adapters + ONNX policy + calibrated verifier (391 MB):
+curl -L -o tron1-agi-v0.3.0-checkpoints.tar.gz \
+  https://github.com/superwayne66/robotics/releases/download/v0.3.0/tron1-agi-v0.3.0-checkpoints.tar.gz
+tar -xzf tron1-agi-v0.3.0-checkpoints.tar.gz && (cd tron1-agi-v0.3.0-checkpoints && shasum -a 256 -c SHA256SUMS.txt)
+
+# Earlier Question-A Multi-Seed NLL-Anchor Dose-Response Ablation (v0.2)
 python scripts/run_question_a_ablation.py --require-mps \
   --dpo-epochs 2 --dpo-lr 5e-5 --dpo-beta 1.0 \
   --multi-seeds 42,101,202 --dose-alphas 0.0,0.25,0.5,1.0 --multi-seed-alphas 0.0,0.5 \
