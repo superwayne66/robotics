@@ -23,8 +23,12 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 import torch
 import torch.nn.functional as F
-from peft import LoraConfig, PeftModel, get_peft_model
-from transformers import AutoModelForCausalLM, AutoTokenizer
+try:
+    from peft import LoraConfig, PeftModel, get_peft_model
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+except ImportError:  # Optional VLM extras; pure-PyTorch helpers remain importable in CPU CI
+    LoraConfig = PeftModel = get_peft_model = None  # type: ignore[assignment]
+    AutoModelForCausalLM = AutoTokenizer = None  # type: ignore[assignment]
 
 from tron1_agi.agent.protocol import build_multimodal_prompt, parse_reasoning_response
 from tron1_agi.agent.verifier import PhysicalFeasibilityVerifier
